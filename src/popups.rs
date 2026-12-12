@@ -170,9 +170,10 @@ impl Popups {
         Some(
             match (entry.command.as_deref().map(command::parse), &entry.submenu) {
                 (Some(Ok(calls)), _) => ctx.host.help(&calls).unwrap_or_else(unavailable),
-                (_, Some(Submenu::Menu(name))) if ctx.menus.get(name).is_some() => {
-                    format!("Move right to open the {name} menu")
-                }
+                (_, Some(Submenu::Menu(name))) => match ctx.menus.get(name) {
+                    Some(def) => format!("Move right to open the {} menu", def.title),
+                    None => unavailable(),
+                },
                 _ => unavailable(),
             },
         )

@@ -16,7 +16,7 @@ use std::{env, fs, io};
 
 use winit::dpi::LogicalSize;
 use winit::event_loop::ActiveEventLoop;
-use winit::window::Window;
+use winit::window::{Window, WindowAttributes};
 
 use crate::canvas::Canvas;
 use crate::clipboard::{Clipboard, Memory};
@@ -30,13 +30,16 @@ pub use sway::Sway;
 pub type Surface = softbuffer::Surface<Rc<Window>, Rc<Window>>;
 
 /// A window without decorations (the application draws RISC OS
-/// furniture itself) and its surface, `size` in logical pixels.
+/// furniture itself) and its surface, `size` in logical pixels. `app`
+/// names the application to the window manager: the Wayland app_id and
+/// the X11 `WM_CLASS`, e.g. for sway's `for_window [app_id="zap"]`.
 pub fn create_window(
     event_loop: &ActiveEventLoop,
+    app: &str,
     title: &str,
     size: (u32, u32),
 ) -> Result<(Rc<Window>, Surface), Box<dyn Error>> {
-    let attrs = Window::default_attributes()
+    let attrs = named(Window::default_attributes(), app)
         .with_title(title)
         .with_decorations(false)
         .with_inner_size(LogicalSize::new(size.0, size.1))
@@ -45,6 +48,23 @@ pub fn create_window(
     let context = softbuffer::Context::new(Rc::clone(&window))?;
     let surface = Surface::new(&context, Rc::clone(&window))?;
     Ok((window, surface))
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+fn named(attrs: WindowAttributes, app: &str) -> WindowAttributes {
+    use winit::platform::wayland::WindowAttributesExtWayland;
+    attrs.with_name(app, app)
+}
+
+#[cfg(not(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+)))]
+fn named(attrs: WindowAttributes, _app: &str) -> WindowAttributes {
+    attrs
 }
 
 /// Lets `draw` paint the whole window at `scale` and shows the result.

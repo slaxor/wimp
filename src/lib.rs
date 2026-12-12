@@ -7,6 +7,7 @@
 pub mod canvas;
 pub mod clipboard;
 pub mod command;
+pub mod filepicker;
 pub mod font;
 #[cfg(feature = "winit")]
 pub mod frontend;

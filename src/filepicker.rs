@@ -1,0 +1,586 @@
+//! A Filer-like file picker for Open and Save: a directory listing with
+//! the parent as `^`, a name field and OK/Cancel, drawn over the window.
+//!
+//! Clicking an entry puts its name in the field (directories end in
+//! `/`), double-clicking or Return takes the field: a directory is
+//! entered, a file chosen. The field also takes paths, absolute, relative
+//! or with `~/`. Backspace in an empty field goes to the parent. Saving
+//! over an existing file needs a second OK.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::canvas::{Canvas, Rect};
+use crate::font::Font;
+use crate::input::{Button, Input};
+use crate::keymap::Key;
+use crate::palette::{BLACK, CREAM, DARK_BLUE, GREY1, GREY2, GREY4, RED, WHITE};
+
+const PARENT: &str = "^";
+const PAD: i32 = 4;
+
+/// Whether the picker opens an existing file or names one to save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickMode {
+    Open,
+    Save,
+}
+
+/// What a picker reports after an input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PickEvent {
+    None,
+    Redraw,
+    Chosen(PathBuf),
+    Cancelled,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Item {
+    name: String,
+    dir: bool,
+}
+
+/// An open file picker.
+pub struct FilePicker {
+    mode: PickMode,
+    dir: PathBuf,
+    items: Vec<Item>,
+    selected: Option<usize>,
+    top: usize,
+    name: String,
+    note: Option<String>,
+    overwrite: Option<PathBuf>,
+}
+
+/// Where the parts of the picker are.
+struct Geometry {
+    panel: Rect,
+    list: Rect,
+    row: i32,
+    rows: usize,
+    field: Rect,
+    ok: Rect,
+    cancel: Rect,
+}
+
+impl FilePicker {
+    /// A picker in `dir`, with `name` already in the field.
+    pub fn new(mode: PickMode, dir: &Path, name: &str) -> FilePicker {
+        let mut p = FilePicker {
+            mode,
+            dir: PathBuf::new(),
+            items: Vec::new(),
+            selected: None,
+            top: 0,
+            name: name.into(),
+            note: None,
+            overwrite: None,
+        };
+        p.enter(dir);
+        p
+    }
+
+    /// A picker for saving next to `current` (or in the working
+    /// directory), under its name.
+    pub fn save(current: Option<&Path>) -> FilePicker {
+        let name = current
+            .and_then(Path::file_name)
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        FilePicker::new(PickMode::Save, &start_dir(current), &name)
+    }
+
+    /// A picker for opening a file next to `current`.
+    pub fn open(current: Option<&Path>) -> FilePicker {
+        FilePicker::new(PickMode::Open, &start_dir(current), "")
+    }
+
+    /// Whether this picker opens or saves.
+    pub fn mode(&self) -> PickMode {
+        self.mode
+    }
+
+    /// The directory shown.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    fn enter(&mut self, dir: &Path) {
+        match list(dir) {
+            Ok(items) => {
+                self.dir = dir.to_path_buf();
+                self.items = items;
+                if self.dir.parent().is_some() {
+                    self.items.insert(
+                        0,
+                        Item {
+                            name: PARENT.into(),
+                            dir: true,
+                        },
+                    );
+                }
+                self.selected = None;
+                self.top = 0;
+                self.note = None;
+            }
+            Err(e) => self.note = Some(format!("{}: {e}", dir.display())),
+        }
+    }
+
+    /// Handles input while the picker is open; `bounds` is the window.
+    pub fn handle(&mut self, input: Input, bounds: Rect, font: &Font) -> PickEvent {
+        let g = self.geometry(bounds, font);
+        match input {
+            Input::Char(c) if !c.is_control() => {
+                self.name.push(c);
+                self.overwrite = None;
+                PickEvent::Redraw
+            }
+            Input::Key(stroke) => self.key(stroke.key, &g),
+            Input::Press { x, y, button } => self.press(x, y, button, &g),
+            Input::Repeat { x, y, count: 2 } if g.list.contains(x, y) => self.ok(),
+            Input::Wheel(lines) => {
+                self.scroll(-(lines as isize) * 3, &g);
+                PickEvent::Redraw
+            }
+            Input::CloseRequest => PickEvent::Cancelled,
+            _ => PickEvent::None,
+        }
+    }
+
+    fn key(&mut self, key: Key, g: &Geometry) -> PickEvent {
+        match key {
+            Key::Escape => return PickEvent::Cancelled,
+            Key::Return => return self.ok(),
+            Key::Space => self.name.push(' '),
+            Key::Backspace if self.name.is_empty() => self.up(),
+            Key::Backspace => {
+                self.name.pop();
+                self.overwrite = None;
+            }
+            Key::Up => self.step(-1, g),
+            Key::Down => self.step(1, g),
+            Key::PageUp => self.step(-(g.rows as isize), g),
+            Key::PageDown => self.step(g.rows as isize, g),
+            Key::Home => self.step(isize::MIN / 2, g),
+            Key::End => self.step(isize::MAX / 2, g),
+            _ => return PickEvent::None,
+        }
+        PickEvent::Redraw
+    }
+
+    fn press(&mut self, x: i32, y: i32, button: Button, g: &Geometry) -> PickEvent {
+        if g.ok.contains(x, y) {
+            return self.ok();
+        }
+        if g.cancel.contains(x, y) {
+            return PickEvent::Cancelled;
+        }
+        if g.list.contains(x, y) && button != Button::Menu {
+            let i = self.top + ((y - g.list.y - 2) / g.row) as usize;
+            if i < self.items.len() {
+                self.choose(i);
+            }
+            return PickEvent::Redraw;
+        }
+        PickEvent::None
+    }
+
+    fn choose(&mut self, i: usize) {
+        self.selected = Some(i);
+        let item = &self.items[i];
+        self.name = if item.dir && item.name != PARENT {
+            format!("{}/", item.name)
+        } else {
+            item.name.clone()
+        };
+        self.overwrite = None;
+    }
+
+    fn step(&mut self, by: isize, g: &Geometry) {
+        if self.items.is_empty() {
+            return;
+        }
+        let last = self.items.len() as isize - 1;
+        let from = self.selected.map_or(-1, |s| s as isize);
+        let i = (from + by).clamp(0, last) as usize;
+        self.choose(i);
+        if i < self.top {
+            self.top = i;
+        } else if i >= self.top + g.rows {
+            self.top = i + 1 - g.rows;
+        }
+    }
+
+    fn scroll(&mut self, by: isize, g: &Geometry) {
+        let max = self.items.len().saturating_sub(g.rows) as isize;
+        self.top = (self.top as isize + by).clamp(0, max) as usize;
+    }
+
+    fn up(&mut self) {
+        if let Some(parent) = self.dir.parent().map(Path::to_path_buf) {
+            self.enter(&parent);
+        }
+    }
+
+    /// Takes the name field: enters a directory or chooses a file.
+    fn ok(&mut self) -> PickEvent {
+        let name = self.name.trim().to_string();
+        if name.is_empty() {
+            self.note = Some("Choose or type a name".into());
+            return PickEvent::Redraw;
+        }
+        if name == PARENT {
+            self.up();
+            self.name.clear();
+            return PickEvent::Redraw;
+        }
+        let path = resolve(&self.dir, &name);
+        if path.is_dir() {
+            self.enter(&path);
+            self.name.clear();
+            return PickEvent::Redraw;
+        }
+        match self.mode {
+            PickMode::Open if path.is_file() => PickEvent::Chosen(path),
+            PickMode::Open => {
+                self.note = Some(format!("No file {}", path.display()));
+                PickEvent::Redraw
+            }
+            PickMode::Save if path.exists() && self.overwrite.as_ref() != Some(&path) => {
+                self.note = Some("File exists: OK again replaces it".into());
+                self.overwrite = Some(path);
+                PickEvent::Redraw
+            }
+            PickMode::Save => PickEvent::Chosen(path),
+        }
+    }
+
+    fn geometry(&self, bounds: Rect, font: &Font) -> Geometry {
+        let w = (bounds.w - 40).clamp(160, 480);
+        let h = (bounds.h - 40).clamp(140, 400);
+        let panel = Rect::new(
+            bounds.x + (bounds.w - w) / 2,
+            bounds.y + (bounds.h - h) / 2,
+            w,
+            h,
+        );
+        let line = font.height + 2 * PAD;
+        let row = font.height + 2;
+        let bottom = panel.bottom() - PAD - line;
+        let note = line;
+        let list = Rect::new(
+            panel.x + PAD,
+            panel.y + line + PAD,
+            panel.w - 2 * PAD,
+            (bottom - PAD - note - (panel.y + line + PAD)).max(row),
+        );
+        let button_w = 8 * font.width + 2 * PAD;
+        let ok = Rect::new(panel.right() - PAD - button_w, bottom, button_w, line);
+        let cancel = Rect::new(ok.x - PAD - button_w, bottom, button_w, line);
+        let field = Rect::new(panel.x + PAD, bottom, cancel.x - 2 * PAD - panel.x, line);
+        Geometry {
+            panel,
+            list,
+            row,
+            rows: ((list.h - 4) / row).max(1) as usize,
+            field,
+            ok,
+            cancel,
+        }
+    }
+
+    /// Draws the picker over the window.
+    pub fn draw(&self, canvas: &mut Canvas, bounds: Rect, font: &Font) {
+        let g = self.geometry(bounds, font);
+        let p = g.panel;
+        canvas.fill(p, GREY1);
+        canvas.frame(p, BLACK);
+        let title_bar = Rect::new(p.x + 1, p.y + 1, p.w - 2, g.list.y - PAD - p.y - 1);
+        canvas.fill(title_bar, CREAM);
+        let title = match self.mode {
+            PickMode::Open => "Open",
+            PickMode::Save => "Save as",
+        };
+        let path = format!("{title}: {}", self.dir.display());
+        text(canvas, font, title_bar, &path, BLACK, true);
+        canvas.fill(g.list, WHITE);
+        canvas.bevel(g.list, GREY4, WHITE);
+        for (n, item) in self.items.iter().enumerate().skip(self.top).take(g.rows) {
+            let y = g.list.y + 2 + (n - self.top) as i32 * g.row;
+            let r = Rect::new(g.list.x + 2, y, g.list.w - 4, g.row);
+            let chosen = self.selected == Some(n);
+            if chosen {
+                canvas.fill(r, DARK_BLUE);
+            }
+            let ink = if chosen { WHITE } else { BLACK };
+            let icon = Rect::new(r.x + 2, y + 3, 10, g.row - 6);
+            canvas.fill(icon, if item.dir { GREY2 } else { WHITE });
+            canvas.frame(icon, ink);
+            let label = if item.dir && item.name != PARENT {
+                format!("{}/", item.name)
+            } else {
+                item.name.clone()
+            };
+            text(
+                canvas,
+                font,
+                Rect::new(r.x + 16, y, r.w - 18, g.row),
+                &label,
+                ink,
+                false,
+            );
+        }
+        if let Some(note) = &self.note {
+            let y = g.list.bottom() + PAD;
+            text(
+                canvas,
+                font,
+                Rect::new(p.x + PAD, y, p.w - 2 * PAD, font.height),
+                note,
+                RED,
+                false,
+            );
+        }
+        canvas.fill(g.field, WHITE);
+        canvas.bevel(g.field, GREY4, WHITE);
+        let end = text(canvas, font, g.field, &self.name, BLACK, true);
+        canvas.fill(Rect::new(end + 1, g.field.y + PAD, 2, font.height), RED);
+        let action = match self.mode {
+            PickMode::Open => "Open",
+            PickMode::Save => "Save",
+        };
+        for (r, label) in [(g.cancel, "Cancel"), (g.ok, action)] {
+            canvas.fill(r, GREY2);
+            canvas.bevel(r, WHITE, BLACK);
+            let x = r.x + (r.w - font.width * label.len() as i32) / 2;
+            font.draw_str(canvas, x, r.y + PAD, label, BLACK);
+        }
+    }
+}
+
+/// Draws `s` into `r`, keeping its end when `tail` and it does not fit;
+/// returns where the text ends.
+fn text(canvas: &mut Canvas, font: &Font, r: Rect, s: &str, ink: u32, tail: bool) -> i32 {
+    let fits = ((r.w - 2 * PAD) / font.width.max(1)).max(1) as usize;
+    let chars: Vec<char> = s.chars().collect();
+    let shown: String = if chars.len() <= fits {
+        s.into()
+    } else if tail {
+        chars[chars.len() - fits..].iter().collect()
+    } else {
+        chars[..fits].iter().collect()
+    };
+    let (x, y) = (r.x + PAD, r.y + (r.h - font.height) / 2);
+    x + font.draw_str(canvas, x, y, &shown, ink)
+}
+
+fn start_dir(current: Option<&Path>) -> PathBuf {
+    current
+        .and_then(Path::parent)
+        .filter(|p| p.is_dir())
+        .map(Path::to_path_buf)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// `name` relative to `dir`, `~/` meaning the home directory.
+fn resolve(dir: &Path, name: &str) -> PathBuf {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    let path = match (name.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => Path::new(&home).join(rest),
+        _ => dir.join(name),
+    };
+    let mut clean = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                clean.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => clean.push(other),
+        }
+    }
+    clean
+}
+
+/// Directories first, then files, each by name ignoring case; dot files
+/// left out.
+fn list(dir: &Path) -> std::io::Result<Vec<Item>> {
+    let mut items: Vec<Item> = fs::read_dir(dir)?
+        .filter_map(Result::ok)
+        .map(|e| Item {
+            name: e.file_name().to_string_lossy().into_owned(),
+            dir: e.path().is_dir(),
+        })
+        .filter(|i| !i.name.starts_with('.'))
+        .collect();
+    items.sort_by_key(|i| (!i.dir, i.name.to_lowercase()));
+    Ok(items)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keymap::Stroke;
+
+    /// A directory with `sub/inner.txt`, `b.txt`, `A.txt` and `.hidden`.
+    struct Tree(PathBuf);
+
+    impl Tree {
+        fn new(tag: &str) -> Tree {
+            let root =
+                std::env::temp_dir().join(format!("wimp-picker-{tag}-{}", std::process::id()));
+            fs::create_dir_all(root.join("sub")).expect("temp dir");
+            for f in ["sub/inner.txt", "b.txt", "A.txt", ".hidden"] {
+                fs::write(root.join(f), f).expect("temp file");
+            }
+            Tree(root)
+        }
+    }
+
+    impl Drop for Tree {
+        fn drop(&mut self) {
+            if let Err(e) = fs::remove_dir_all(&self.0) {
+                eprintln!("{}: {e}", self.0.display());
+            }
+        }
+    }
+
+    const BOUNDS: Rect = Rect::new(0, 0, 640, 480);
+
+    fn send(p: &mut FilePicker, input: Input) -> PickEvent {
+        p.handle(input, BOUNDS, &Font::spleen())
+    }
+
+    fn key(p: &mut FilePicker, k: Key) -> PickEvent {
+        send(p, Input::Key(Stroke::plain(k)))
+    }
+
+    fn typed(p: &mut FilePicker, s: &str) {
+        s.chars().for_each(|c| {
+            send(p, Input::Char(c));
+        });
+    }
+
+    fn names(p: &FilePicker) -> Vec<&str> {
+        p.items.iter().map(|i| i.name.as_str()).collect()
+    }
+
+    #[test]
+    fn lists_directories_first_without_dot_files() {
+        let t = Tree::new("list");
+        let p = FilePicker::open(Some(&t.0.join("b.txt")));
+        assert_eq!(names(&p), ["^", "sub", "A.txt", "b.txt"]);
+    }
+
+    #[test]
+    fn keys_walk_into_directories_and_choose_files() {
+        let t = Tree::new("keys");
+        let mut p = FilePicker::new(PickMode::Open, &t.0, "");
+        key(&mut p, Key::Down);
+        key(&mut p, Key::Down);
+        assert_eq!(p.name, "sub/");
+        key(&mut p, Key::Return);
+        assert_eq!(p.dir(), t.0.join("sub"));
+        key(&mut p, Key::Down);
+        key(&mut p, Key::Down);
+        assert_eq!(
+            key(&mut p, Key::Return),
+            PickEvent::Chosen(t.0.join("sub/inner.txt"))
+        );
+        let mut p = FilePicker::new(PickMode::Open, &t.0.join("sub"), "");
+        key(&mut p, Key::Backspace);
+        assert_eq!(p.dir(), t.0, "backspace in an empty field goes up");
+    }
+
+    #[test]
+    fn typed_names_and_paths() {
+        let t = Tree::new("typed");
+        let cases = [
+            ("A.txt", Some(t.0.join("A.txt"))),
+            ("sub/inner.txt", Some(t.0.join("sub/inner.txt"))),
+            ("sub/../b.txt", Some(t.0.join("b.txt"))),
+            ("missing", None),
+        ];
+        for (name, want) in cases {
+            let mut p = FilePicker::new(PickMode::Open, &t.0, "");
+            typed(&mut p, name);
+            let got = key(&mut p, Key::Return);
+            match want {
+                Some(path) => assert_eq!(got, PickEvent::Chosen(path), "{name}"),
+                None => assert!(p.note.is_some(), "{name} complains"),
+            }
+        }
+    }
+
+    #[test]
+    fn saving_over_a_file_needs_a_second_ok() {
+        let t = Tree::new("save");
+        let mut p = FilePicker::save(Some(&t.0.join("b.txt")));
+        assert_eq!(p.name, "b.txt");
+        assert_eq!(key(&mut p, Key::Return), PickEvent::Redraw);
+        assert_eq!(
+            key(&mut p, Key::Return),
+            PickEvent::Chosen(t.0.join("b.txt"))
+        );
+        let mut p = FilePicker::save(Some(&t.0.join("new.txt")));
+        assert_eq!(
+            key(&mut p, Key::Return),
+            PickEvent::Chosen(t.0.join("new.txt"))
+        );
+    }
+
+    #[test]
+    fn mouse_picks_and_double_click_takes() {
+        let t = Tree::new("mouse");
+        let mut p = FilePicker::new(PickMode::Open, &t.0, "");
+        let font = Font::spleen();
+        let g = p.geometry(BOUNDS, &font);
+        let row = |i: i32| (g.list.x + 20, g.list.y + 2 + i * g.row + g.row / 2);
+        let (x, y) = row(2);
+        send(
+            &mut p,
+            Input::Press {
+                x,
+                y,
+                button: Button::Select,
+            },
+        );
+        assert_eq!(p.name, "A.txt");
+        let double = send(&mut p, Input::Repeat { x, y, count: 2 });
+        assert_eq!(double, PickEvent::Chosen(t.0.join("A.txt")));
+        let (cx, cy) = (g.cancel.x + 2, g.cancel.y + 2);
+        let cancel = send(
+            &mut p,
+            Input::Press {
+                x: cx,
+                y: cy,
+                button: Button::Select,
+            },
+        );
+        assert_eq!(cancel, PickEvent::Cancelled);
+        assert_eq!(key(&mut p, Key::Escape), PickEvent::Cancelled);
+    }
+
+    #[test]
+    fn draws_inside_small_windows() {
+        let t = Tree::new("draw");
+        let p = FilePicker::new(
+            PickMode::Save,
+            &t.0,
+            "a-rather-long-file-name-that-does-not-fit.aff",
+        );
+        for (w, h) in [(640, 480), (200, 150)] {
+            let mut px = vec![0u32; (w * h) as usize];
+            let mut canvas = Canvas::new(&mut px, w, h);
+            p.draw(
+                &mut canvas,
+                Rect::new(0, 0, w as i32, h as i32),
+                &Font::spleen(),
+            );
+            assert!(px.contains(&CREAM), "title bar at {w}x{h}");
+        }
+    }
+}

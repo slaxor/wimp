@@ -7,7 +7,9 @@ use crate::command::{self, Call};
 use crate::font::Font;
 use crate::input::Button;
 use crate::menu::{Item, Menu, Open};
-use crate::menus::{Entry, MenuSet, Submenu};
+use std::borrow::Cow;
+
+use crate::menus::{Entry, MenuDef, MenuSet, Submenu};
 
 /// The application side of the menus.
 pub trait MenuHost {
@@ -19,6 +21,11 @@ pub trait MenuHost {
     fn shortcut(&self, calls: &[Call]) -> Option<String>;
     /// Interactive help for the entry running `calls`.
     fn help(&self, calls: &[Call]) -> Option<String>;
+    /// A menu the application builds itself, named in a menus file as
+    /// `> NAME` without a dot; `None` shades the entry.
+    fn dynamic(&self, _name: &str) -> Option<MenuDef> {
+        None
+    }
 }
 
 /// What the menus need to build and place themselves.
@@ -45,7 +52,7 @@ pub enum MenuEvent {
 
 struct Level {
     open: Open,
-    name: String,
+    source: Submenu,
     parent_item: Option<usize>,
 }
 
@@ -60,6 +67,11 @@ impl Popups {
     /// Whether any menu is showing.
     pub fn is_open(&self) -> bool {
         !self.levels.is_empty()
+    }
+
+    /// The open menus, the root menu first.
+    pub fn shown(&self) -> impl ExactSizeIterator<Item = &Open> {
+        self.levels.iter().map(|l| &l.open)
     }
 
     /// Closes all menus.
@@ -80,7 +92,7 @@ impl Popups {
         self.root = root.into();
         self.levels = vec![Level {
             open: Open::new(menu, x, y, ctx.bounds, ctx.font),
-            name: root.into(),
+            source: Submenu::Menu(root.into()),
             parent_item: None,
         }];
         MenuEvent::Redraw
@@ -149,7 +161,7 @@ impl Popups {
     /// changed what is ticked.
     pub fn refresh(&mut self, ctx: &MenuContext) {
         for level in &mut self.levels {
-            if let Some(menu) = build(ctx, &level.name) {
+            if let Some(menu) = build_from(ctx, &level.source) {
                 let (frame, highlight) = (level.open.frame, level.open.highlight);
                 level.open = Open::at(menu, frame.x, frame.y, ctx.bounds, ctx.font);
                 level.open.highlight = highlight;
@@ -170,7 +182,7 @@ impl Popups {
         Some(
             match (entry.command.as_deref().map(command::parse), &entry.submenu) {
                 (Some(Ok(calls)), _) => ctx.host.help(&calls).unwrap_or_else(unavailable),
-                (_, Some(Submenu::Menu(name))) => match ctx.menus.get(name) {
+                (_, Some(source)) => match lookup(ctx, source) {
                     Some(def) => format!("Move right to open the {} menu", def.title),
                     None => unavailable(),
                 },
@@ -180,12 +192,10 @@ impl Popups {
     }
 
     fn open_submenu(&mut self, level: usize, item: usize, ctx: &MenuContext) -> MenuEvent {
-        let Some(Submenu::Menu(name)) =
-            self.entry(ctx, level, item).and_then(|e| e.submenu.clone())
-        else {
+        let Some(source) = self.entry(ctx, level, item).and_then(|e| e.submenu) else {
             return MenuEvent::None;
         };
-        let Some(menu) = build(ctx, &name) else {
+        let Some(menu) = build_from(ctx, &source) else {
             return MenuEvent::None;
         };
         let parent = &self.levels[level].open;
@@ -194,14 +204,17 @@ impl Popups {
         self.levels.truncate(level + 1);
         self.levels.push(Level {
             open,
-            name,
+            source,
             parent_item: Some(item),
         });
         MenuEvent::Redraw
     }
 
-    fn entry<'c>(&self, ctx: &MenuContext<'c>, level: usize, item: usize) -> Option<&'c Entry> {
-        ctx.menus.get(&self.levels[level].name)?.entries.get(item)
+    fn entry(&self, ctx: &MenuContext, level: usize, item: usize) -> Option<Entry> {
+        lookup(ctx, &self.levels[level].source)?
+            .entries
+            .get(item)
+            .cloned()
     }
 
     fn hit(&self, x: i32, y: i32) -> Option<(usize, usize)> {
@@ -224,9 +237,13 @@ impl Popups {
     }
 }
 
-/// The menu `name` as it currently looks.
+/// The menu `name` of the menus file as it currently looks.
 pub fn build(ctx: &MenuContext, name: &str) -> Option<Menu> {
-    let def = ctx.menus.get(name)?;
+    build_from(ctx, &Submenu::Menu(name.into()))
+}
+
+fn build_from(ctx: &MenuContext, source: &Submenu) -> Option<Menu> {
+    let def = lookup(ctx, source)?;
     let items = def.entries.iter().map(|e| item(ctx, e)).collect();
     Some(Menu {
         title: def.title.clone(),
@@ -234,19 +251,26 @@ pub fn build(ctx: &MenuContext, name: &str) -> Option<Menu> {
     })
 }
 
+/// A menu from the menus file or from the application.
+fn lookup<'c>(ctx: &MenuContext<'c>, source: &Submenu) -> Option<Cow<'c, MenuDef>> {
+    match source {
+        Submenu::Menu(name) => ctx.menus.get(name).map(Cow::Borrowed),
+        Submenu::Dynamic(name) => ctx.host.dynamic(name).map(Cow::Owned),
+    }
+}
+
 fn item(ctx: &MenuContext, e: &Entry) -> Item {
     let calls = e.command.as_deref().map(command::parse);
-    let defined = |name: &str| ctx.menus.get(name).is_some();
-    let shaded = match (&calls, &e.submenu) {
-        (Some(Ok(calls)), _) => !ctx.host.known(calls),
-        (Some(Err(_)), _) => true,
-        (None, Some(Submenu::Menu(name))) => !defined(name),
-        (None, _) => true,
+    let opens = e.submenu.as_ref().is_some_and(|s| lookup(ctx, s).is_some());
+    let shaded = match &calls {
+        Some(Ok(calls)) => !ctx.host.known(calls),
+        Some(Err(_)) => true,
+        None => !opens,
     };
     let ok_calls = calls.as_ref().and_then(|c| c.as_ref().ok());
     Item {
         label: e.label.clone(),
-        submenu: matches!(&e.submenu, Some(Submenu::Menu(name)) if defined(name)),
+        submenu: opens,
         separator_after: e.separator_after,
         ticked: ok_calls.is_some_and(|c| ctx.host.ticked(c)),
         shaded,
@@ -264,6 +288,8 @@ mod tests {
 \t\"Edit\"\t\t> .Edit
 \t\"Lost\"\t\t> .Nowhere
 \t\"Spell\"\t\tSPELL
+\t\"Recent\"\t\t> RECENT
+\t\"Gone\"\t\t> GONE
 \t-
 \t\"Quit\"\t\tQUIT
 
@@ -293,6 +319,17 @@ mod tests {
         }
         fn help(&self, calls: &[Call]) -> Option<String> {
             Some(format!("Runs {}", calls[0].name))
+        }
+        fn dynamic(&self, name: &str) -> Option<MenuDef> {
+            (name == "RECENT").then(|| MenuDef {
+                title: "Recent".into(),
+                entries: vec![Entry {
+                    label: "notes.txt".into(),
+                    command: Some("OPEN \"notes.txt\"".into()),
+                    submenu: None,
+                    separator_after: false,
+                }],
+            })
         }
     }
 
@@ -412,12 +449,29 @@ mod tests {
             ("Edit", false, None),
             ("Lost", true, None),
             ("Spell", true, None),
+            ("Recent", false, None),
+            ("Gone", true, None),
             ("Quit", false, Some("^Q")),
         ];
         assert_eq!(got, want);
         let edit = f.arrow(0, "Edit");
         f.hover(edit);
         assert!(f.item(1, "Overwrite").ticked);
+    }
+
+    #[test]
+    fn dynamic_menus_come_from_the_host() {
+        let mut f = Fixture::new();
+        let recent = f.arrow(0, "Recent");
+        f.hover(recent);
+        let title = f.popups.shown().nth(1).map(|o| o.menu.title.clone());
+        assert_eq!(title.as_deref(), Some("Recent"));
+        let entry = f.centre(1, "notes.txt");
+        let want = MenuEvent::Run {
+            calls: calls("OPEN \"notes.txt\""),
+            keep_open: false,
+        };
+        assert_eq!(f.press(entry, Button::Select), want);
     }
 
     #[test]

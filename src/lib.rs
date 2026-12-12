@@ -1,0 +1,19 @@
+//! wimp: a RISC OS look-and-feel toolkit for small applications.
+//!
+//! Everything renders into a plain `0x00RRGGBB` pixel buffer through
+//! [`canvas::Canvas`]; applications turn [`input::Input`] into drawing.
+//! The `winit` feature adds the window and input plumbing in [`frontend`].
+
+pub mod canvas;
+pub mod clipboard;
+pub mod command;
+pub mod font;
+#[cfg(feature = "winit")]
+pub mod frontend;
+pub mod furniture;
+pub mod input;
+pub mod keymap;
+pub mod menu;
+pub mod menus;
+pub mod palette;
+pub mod popups;

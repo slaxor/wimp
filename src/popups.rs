@@ -1,0 +1,455 @@
+//! The stack of open menus: a root menu plus cascading submenus built from
+//! a [`MenuSet`]. What entries do, and how they look (ticked, shaded,
+//! shortcut, help), the application answers through [`MenuHost`].
+
+use crate::canvas::{Canvas, Rect};
+use crate::command::{self, Call};
+use crate::font::Font;
+use crate::input::Button;
+use crate::menu::{Item, Menu, Open};
+use crate::menus::{Entry, MenuSet, Submenu};
+
+/// The application side of the menus.
+pub trait MenuHost {
+    /// Whether the application implements every one of `calls`.
+    fn known(&self, calls: &[Call]) -> bool;
+    /// Whether the entry running `calls` shows a tick.
+    fn ticked(&self, calls: &[Call]) -> bool;
+    /// The key label shown beside the entry running `calls`.
+    fn shortcut(&self, calls: &[Call]) -> Option<String>;
+    /// Interactive help for the entry running `calls`.
+    fn help(&self, calls: &[Call]) -> Option<String>;
+}
+
+/// What the menus need to build and place themselves.
+pub struct MenuContext<'a> {
+    pub menus: &'a MenuSet,
+    pub host: &'a dyn MenuHost,
+    pub font: &'a Font,
+    /// The window area menus must stay inside.
+    pub bounds: Rect,
+}
+
+/// The outcome of a press or motion while menus are open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MenuEvent {
+    None,
+    Redraw,
+    /// Run `calls`; with Adjust the menus stay open and should be
+    /// [`Popups::refresh`]ed afterwards.
+    Run {
+        calls: Vec<Call>,
+        keep_open: bool,
+    },
+}
+
+struct Level {
+    open: Open,
+    name: String,
+    parent_item: Option<usize>,
+}
+
+/// Menus currently on screen, the root menu first.
+#[derive(Default)]
+pub struct Popups {
+    levels: Vec<Level>,
+    root: String,
+}
+
+impl Popups {
+    /// Whether any menu is showing.
+    pub fn is_open(&self) -> bool {
+        !self.levels.is_empty()
+    }
+
+    /// Closes all menus.
+    pub fn close(&mut self) {
+        self.levels.clear();
+    }
+
+    /// Draws the open menus.
+    pub fn draw(&self, canvas: &mut Canvas, font: &Font) {
+        self.levels.iter().for_each(|l| l.open.draw(canvas, font));
+    }
+
+    /// Opens the menu `root` at the pointer, closing any others.
+    pub fn open(&mut self, root: &str, x: i32, y: i32, ctx: &MenuContext) -> MenuEvent {
+        let Some(menu) = build(ctx, root) else {
+            return MenuEvent::None;
+        };
+        self.root = root.into();
+        self.levels = vec![Level {
+            open: Open::new(menu, x, y, ctx.bounds, ctx.font),
+            name: root.into(),
+            parent_item: None,
+        }];
+        MenuEvent::Redraw
+    }
+
+    /// A press while menus are open: runs an entry, opens a submenu, or
+    /// closes the menus when outside (Menu outside reopens the root there).
+    pub fn press(&mut self, x: i32, y: i32, button: Button, ctx: &MenuContext) -> MenuEvent {
+        let Some((level, item)) = self.hit(x, y) else {
+            if self.covers(x, y) {
+                return MenuEvent::None;
+            }
+            self.close();
+            return match button {
+                Button::Menu => self.open(&self.root.clone(), x, y, ctx),
+                _ => MenuEvent::Redraw,
+            };
+        };
+        let shown = &self.levels[level].open.menu.items[item];
+        if shown.shaded {
+            return MenuEvent::None;
+        }
+        let has_submenu = shown.submenu;
+        let Some(entry) = self.entry(ctx, level, item) else {
+            return MenuEvent::None;
+        };
+        match entry.command.as_deref().map(command::parse) {
+            Some(Ok(calls)) => {
+                let keep_open = button == Button::Adjust;
+                if !keep_open {
+                    self.close();
+                }
+                MenuEvent::Run { calls, keep_open }
+            }
+            _ if has_submenu => self.open_submenu(level, item, ctx),
+            _ => MenuEvent::None,
+        }
+    }
+
+    /// Pointer motion: highlights entries and cascades submenus when the
+    /// pointer moves over an entry's arrow.
+    pub fn motion(&mut self, x: i32, y: i32, ctx: &MenuContext) -> MenuEvent {
+        let before = self.state();
+        if let Some((level, item)) = self.hit(x, y) {
+            self.levels[level].open.highlight = Some(item);
+            let opened_here = self
+                .levels
+                .get(level + 1)
+                .is_some_and(|l| l.parent_item == Some(item));
+            if !opened_here {
+                self.levels.truncate(level + 1);
+            }
+            let open = &self.levels[level].open;
+            if open.menu.items[item].submenu && open.in_arrow(item, x) && !opened_here {
+                self.open_submenu(level, item, ctx);
+            }
+        }
+        if self.state() == before {
+            MenuEvent::None
+        } else {
+            MenuEvent::Redraw
+        }
+    }
+
+    /// Rebuilds the open menus in place, e.g. after an Adjust click
+    /// changed what is ticked.
+    pub fn refresh(&mut self, ctx: &MenuContext) {
+        for level in &mut self.levels {
+            if let Some(menu) = build(ctx, &level.name) {
+                let (frame, highlight) = (level.open.frame, level.open.highlight);
+                level.open = Open::at(menu, frame.x, frame.y, ctx.bounds, ctx.font);
+                level.open.highlight = highlight;
+            }
+        }
+    }
+
+    /// What the highlighted entry of the innermost menu does, for the
+    /// application to show like RISC OS interactive help.
+    pub fn hover_help(&self, ctx: &MenuContext) -> Option<String> {
+        let level = self
+            .levels
+            .iter()
+            .rposition(|l| l.open.highlight.is_some())?;
+        let item = self.levels[level].open.highlight?;
+        let entry = self.entry(ctx, level, item)?;
+        let unavailable = || "Not available in this version".to_string();
+        Some(
+            match (entry.command.as_deref().map(command::parse), &entry.submenu) {
+                (Some(Ok(calls)), _) => ctx.host.help(&calls).unwrap_or_else(unavailable),
+                (_, Some(Submenu::Menu(name))) if ctx.menus.get(name).is_some() => {
+                    format!("Move right to open the {name} menu")
+                }
+                _ => unavailable(),
+            },
+        )
+    }
+
+    fn open_submenu(&mut self, level: usize, item: usize, ctx: &MenuContext) -> MenuEvent {
+        let Some(Submenu::Menu(name)) =
+            self.entry(ctx, level, item).and_then(|e| e.submenu.clone())
+        else {
+            return MenuEvent::None;
+        };
+        let Some(menu) = build(ctx, &name) else {
+            return MenuEvent::None;
+        };
+        let parent = &self.levels[level].open;
+        let (x, y) = (parent.frame.right(), parent.items[item].y);
+        let open = Open::at(menu, x, y, ctx.bounds, ctx.font);
+        self.levels.truncate(level + 1);
+        self.levels.push(Level {
+            open,
+            name,
+            parent_item: Some(item),
+        });
+        MenuEvent::Redraw
+    }
+
+    fn entry<'c>(&self, ctx: &MenuContext<'c>, level: usize, item: usize) -> Option<&'c Entry> {
+        ctx.menus.get(&self.levels[level].name)?.entries.get(item)
+    }
+
+    fn hit(&self, x: i32, y: i32) -> Option<(usize, usize)> {
+        self.levels
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, l)| l.open.hit(x, y).map(|item| (i, item)))
+    }
+
+    fn covers(&self, x: i32, y: i32) -> bool {
+        self.levels.iter().any(|l| l.open.frame.contains(x, y))
+    }
+
+    fn state(&self) -> Vec<(Option<usize>, Option<usize>)> {
+        self.levels
+            .iter()
+            .map(|l| (l.parent_item, l.open.highlight))
+            .collect()
+    }
+}
+
+/// The menu `name` as it currently looks.
+pub fn build(ctx: &MenuContext, name: &str) -> Option<Menu> {
+    let def = ctx.menus.get(name)?;
+    let items = def.entries.iter().map(|e| item(ctx, e)).collect();
+    Some(Menu {
+        title: def.title.clone(),
+        items,
+    })
+}
+
+fn item(ctx: &MenuContext, e: &Entry) -> Item {
+    let calls = e.command.as_deref().map(command::parse);
+    let defined = |name: &str| ctx.menus.get(name).is_some();
+    let shaded = match (&calls, &e.submenu) {
+        (Some(Ok(calls)), _) => !ctx.host.known(calls),
+        (Some(Err(_)), _) => true,
+        (None, Some(Submenu::Menu(name))) => !defined(name),
+        (None, _) => true,
+    };
+    let ok_calls = calls.as_ref().and_then(|c| c.as_ref().ok());
+    Item {
+        label: e.label.clone(),
+        submenu: matches!(&e.submenu, Some(Submenu::Menu(name)) if defined(name)),
+        separator_after: e.separator_after,
+        ticked: ok_calls.is_some_and(|c| ctx.host.ticked(c)),
+        shaded,
+        shortcut: ok_calls.and_then(|c| ctx.host.shortcut(c)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SRC: &str = "\
+.App \"App\"
+\t\"Misc\"\t\t> .Misc
+\t\"Edit\"\t\t> .Edit
+\t\"Lost\"\t\t> .Nowhere
+\t\"Spell\"\t\tSPELL
+\t-
+\t\"Quit\"\t\tQUIT
+
+.Misc \"Misc\"
+\t\"Delete\"\t> .Misc.Delete
+\t\"Beep\"\t\tBEEP
+
+.Misc.Delete \"Delete\"
+\t\"Line\"\t\tDELLINE
+
+.Edit \"Edit\"
+\t\"Overwrite\"\tTOGGLEINSERT
+";
+
+    /// Knows every command but SPELL, ticks TOGGLEINSERT, binds QUIT to ^Q.
+    struct Host;
+
+    impl MenuHost for Host {
+        fn known(&self, calls: &[Call]) -> bool {
+            calls.iter().all(|c| c.name != "SPELL")
+        }
+        fn ticked(&self, calls: &[Call]) -> bool {
+            calls.iter().any(|c| c.name == "TOGGLEINSERT")
+        }
+        fn shortcut(&self, calls: &[Call]) -> Option<String> {
+            (calls[0].name == "QUIT").then(|| "^Q".into())
+        }
+        fn help(&self, calls: &[Call]) -> Option<String> {
+            Some(format!("Runs {}", calls[0].name))
+        }
+    }
+
+    struct Fixture {
+        menus: MenuSet,
+        font: Font,
+        popups: Popups,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let mut f = Fixture {
+                menus: MenuSet::parse(SRC, &[]).expect("menus parse"),
+                font: Font::spleen(),
+                popups: Popups::default(),
+            };
+            f.with(|p, ctx| p.open("App", 200, 150, ctx));
+            f
+        }
+
+        fn with<T>(&mut self, act: impl FnOnce(&mut Popups, &MenuContext) -> T) -> T {
+            let ctx = MenuContext {
+                menus: &self.menus,
+                host: &Host,
+                font: &self.font,
+                bounds: Rect::new(0, 0, 1000, 800),
+            };
+            act(&mut self.popups, &ctx)
+        }
+
+        fn centre(&self, level: usize, label: &str) -> (i32, i32) {
+            let open = &self.popups.levels[level].open;
+            let i = open
+                .menu
+                .items
+                .iter()
+                .position(|it| it.label == label)
+                .expect("entry exists");
+            let r = open.items[i];
+            (r.x + 10, r.y + r.h / 2)
+        }
+
+        fn arrow(&self, level: usize, label: &str) -> (i32, i32) {
+            let (_, y) = self.centre(level, label);
+            (self.popups.levels[level].open.items[0].right() - 3, y)
+        }
+
+        fn hover(&mut self, (x, y): (i32, i32)) -> MenuEvent {
+            self.with(|p, ctx| p.motion(x, y, ctx))
+        }
+
+        fn press(&mut self, (x, y): (i32, i32), button: Button) -> MenuEvent {
+            self.with(|p, ctx| p.press(x, y, button, ctx))
+        }
+
+        fn item(&self, level: usize, label: &str) -> &Item {
+            let items = &self.popups.levels[level].open.menu.items;
+            items
+                .iter()
+                .find(|i| i.label == label)
+                .expect("entry exists")
+        }
+    }
+
+    fn calls(src: &str) -> Vec<Call> {
+        command::parse(src).expect("valid command")
+    }
+
+    #[test]
+    fn hovering_arrows_cascades() {
+        let mut f = Fixture::new();
+        let cases = [
+            (f.centre(0, "Misc"), 1),
+            (f.arrow(0, "Misc"), 2),
+            (f.centre(0, "Edit"), 1),
+            (f.arrow(0, "Edit"), 2),
+        ];
+        for (at, want) in cases {
+            f.hover(at);
+            assert_eq!(f.popups.levels.len(), want, "hover at {at:?}");
+        }
+        assert_eq!(f.popups.levels[1].open.menu.title, "Edit");
+    }
+
+    #[test]
+    fn select_runs_and_closes_adjust_keeps_open() {
+        let cases = [(Button::Select, false, false), (Button::Adjust, true, true)];
+        for (button, keep_open, still_open) in cases {
+            let mut f = Fixture::new();
+            let misc = f.arrow(0, "Misc");
+            f.hover(misc);
+            let delete = f.centre(1, "Delete");
+            assert_eq!(f.press(delete, Button::Select), MenuEvent::Redraw);
+            assert_eq!(f.popups.levels.len(), 3, "clicking a submenu opens it");
+            let line = f.centre(2, "Line");
+            let want = MenuEvent::Run {
+                calls: calls("DELLINE"),
+                keep_open,
+            };
+            assert_eq!(f.press(line, button), want, "{button:?}");
+            assert_eq!(f.popups.is_open(), still_open, "{button:?}");
+        }
+    }
+
+    #[test]
+    fn host_decides_shading_ticks_and_shortcuts() {
+        let mut f = Fixture::new();
+        let got: Vec<(&str, bool, Option<&str>)> = f.popups.levels[0]
+            .open
+            .menu
+            .items
+            .iter()
+            .map(|i| (i.label.as_str(), i.shaded, i.shortcut.as_deref()))
+            .collect();
+        let want = [
+            ("Misc", false, None),
+            ("Edit", false, None),
+            ("Lost", true, None),
+            ("Spell", true, None),
+            ("Quit", false, Some("^Q")),
+        ];
+        assert_eq!(got, want);
+        let edit = f.arrow(0, "Edit");
+        f.hover(edit);
+        assert!(f.item(1, "Overwrite").ticked);
+    }
+
+    #[test]
+    fn shaded_entries_do_nothing() {
+        let mut f = Fixture::new();
+        let spell = f.centre(0, "Spell");
+        assert_eq!(f.press(spell, Button::Select), MenuEvent::None);
+        assert!(f.popups.is_open());
+    }
+
+    #[test]
+    fn hover_help_names_command_or_submenu() {
+        let mut f = Fixture::new();
+        let cases = [
+            ("Quit", "Runs QUIT"),
+            ("Misc", "Move right to open the Misc menu"),
+            ("Lost", "Not available in this version"),
+        ];
+        for (label, want) in cases {
+            let at = f.centre(0, label);
+            f.hover(at);
+            let help = f.with(|p, ctx| p.hover_help(ctx));
+            assert_eq!(help.as_deref(), Some(want), "{label}");
+        }
+    }
+
+    #[test]
+    fn outside_press_closes_menu_reopens() {
+        let cases = [(Button::Select, false), (Button::Menu, true)];
+        for (button, reopened) in cases {
+            let mut f = Fixture::new();
+            assert_eq!(f.press((5, 700), button), MenuEvent::Redraw);
+            assert_eq!(f.popups.is_open(), reopened, "{button:?}");
+        }
+    }
+}

@@ -1,0 +1,14 @@
+[package]
+name = "wimp"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "RISC OS look-and-feel toolkit: window furniture, menus, bitmap fonts, software rendering"
+
+[dependencies]
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"], optional = true }
+softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
+winit = { version = "0.30.13", default-features = false, features = ["wayland", "wayland-dlopen", "x11", "rwh_06"], optional = true }
+
+[features]
+winit = ["dep:winit", "dep:softbuffer", "dep:arboard"]

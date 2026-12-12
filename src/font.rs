@@ -71,6 +71,12 @@ impl Font {
         }
     }
 
+    /// The face that defines the logical cell, e.g. to draw its glyphs
+    /// at other sizes.
+    pub fn base(&self) -> &Face {
+        &self.faces[0]
+    }
+
     /// Whether the base face has its own glyph for `c`.
     pub fn has(&self, c: char) -> bool {
         self.faces[0].has(c)

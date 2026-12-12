@@ -94,6 +94,21 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Copies the rows of `src`, `w` device pixels wide, to device pixel
+    /// position `x, y`, clipped to the canvas.
+    pub fn blit_device(&mut self, x: i32, y: i32, w: i32, src: &[u32]) {
+        if w <= 0 {
+            return;
+        }
+        let h = src.len() as i32 / w;
+        let r = Rect::new(x, y, w, h).intersect(&Rect::new(0, 0, self.w, self.h));
+        for row in r.y..r.bottom() {
+            let from = ((row - y) * w + r.x - x) as usize;
+            let to = (row * self.w + r.x) as usize;
+            self.px[to..to + r.w as usize].copy_from_slice(&src[from..from + r.w as usize]);
+        }
+    }
+
     /// Fills `r` (logical pixels) with colour `c`.
     pub fn fill(&mut self, r: Rect, c: u32) {
         let s = self.scale;
@@ -128,6 +143,16 @@ impl<'a> Canvas<'a> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn blit_device_clips() {
+        let mut px = vec![0u32; 4 * 3];
+        let mut c = Canvas::new(&mut px, 4, 3);
+        let src = [1, 2, 3, 4, 5, 6];
+        c.blit_device(-1, 1, 3, &src);
+        c.blit_device(3, 2, 3, &src);
+        assert_eq!(px, [0, 0, 0, 0, 2, 3, 0, 0, 5, 6, 0, 1]);
+    }
     use super::*;
 
     #[test]

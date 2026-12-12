@@ -101,6 +101,14 @@ pub fn read_config(app: &str, name: &str, default: &str) -> io::Result<String> {
     }
 }
 
+/// The window that comes to the front when window `i` goes to the back:
+/// the most recently focused other one. `stamps` are focus times.
+pub fn window_below(stamps: &[u64], i: usize) -> Option<usize> {
+    (0..stamps.len())
+        .filter(|&j| j != i)
+        .max_by_key(|&j| stamps[j])
+}
+
 struct SystemClipboard(arboard::Clipboard);
 
 impl Clipboard for SystemClipboard {
@@ -122,6 +130,25 @@ pub fn system_clipboard() -> Rc<RefCell<dyn Clipboard>> {
         Err(e) => {
             eprintln!("no system clipboard ({e}), using a private one");
             Rc::new(RefCell::new(Memory::default()))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::window_below;
+
+    #[test]
+    fn back_brings_up_the_last_focused_window() {
+        let cases: [(&[u64], usize, Option<usize>); 5] = [
+            (&[0], 0, None),
+            (&[0, 3], 0, Some(1)),
+            (&[5, 2, 4], 0, Some(2)),
+            (&[5, 2, 4], 2, Some(0)),
+            (&[0, 0, 0], 1, Some(2)),
+        ];
+        for (stamps, i, want) in cases {
+            assert_eq!(window_below(stamps, i), want, "{stamps:?} back {i}");
         }
     }
 }

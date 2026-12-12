@@ -4,16 +4,19 @@
 //! Clicking an entry puts its name in the field (directories end in
 //! `/`), double-clicking or Return takes the field: a directory is
 //! entered, a file chosen. The field also takes paths, absolute, relative
-//! or with `~/`. Backspace in an empty field goes to the parent. Saving
-//! over an existing file needs a second OK.
+//! or with `~/`. Ctrl-U clears the field, Backspace in an empty field
+//! goes to the parent. Saving over an existing file needs a second OK. A
+//! save picker with a filetype gives the chosen name that type's `,xxx`
+//! suffix.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::canvas::{Canvas, Rect};
+use crate::filetype;
 use crate::font::Font;
 use crate::input::{Button, Input};
-use crate::keymap::Key;
+use crate::keymap::{Key, Stroke};
 use crate::palette::{BLACK, CREAM, DARK_BLUE, GREY1, GREY2, GREY4, RED, WHITE};
 
 const PARENT: &str = "^";
@@ -51,6 +54,7 @@ pub struct FilePicker {
     name: String,
     note: Option<String>,
     overwrite: Option<PathBuf>,
+    filetype: Option<u16>,
 }
 
 /// Where the parts of the picker are.
@@ -76,6 +80,7 @@ impl FilePicker {
             name: name.into(),
             note: None,
             overwrite: None,
+            filetype: None,
         };
         p.enter(dir);
         p
@@ -96,9 +101,25 @@ impl FilePicker {
         FilePicker::new(PickMode::Open, &start_dir(current), "")
     }
 
+    /// Saves as `filetype`, with `untitled` in an empty name field.
+    pub fn typed(mut self, filetype: u16, untitled: &str) -> FilePicker {
+        self.filetype = Some(filetype);
+        if self.name.is_empty() {
+            self.name = filetype::with(Path::new(untitled), filetype)
+                .display()
+                .to_string();
+        }
+        self
+    }
+
     /// Whether this picker opens or saves.
     pub fn mode(&self) -> PickMode {
         self.mode
+    }
+
+    /// The text in the name field.
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     /// The directory shown.
@@ -134,6 +155,15 @@ impl FilePicker {
         match input {
             Input::Char(c) if !c.is_control() => {
                 self.name.push(c);
+                self.overwrite = None;
+                PickEvent::Redraw
+            }
+            Input::Key(Stroke {
+                key: Key::Char('u'),
+                ctrl: true,
+                ..
+            }) => {
+                self.name.clear();
                 self.overwrite = None;
                 PickEvent::Redraw
             }
@@ -242,6 +272,10 @@ impl FilePicker {
             self.name.clear();
             return PickEvent::Redraw;
         }
+        let path = match (self.mode, self.filetype) {
+            (PickMode::Save, Some(t)) => filetype::with(&path, t),
+            _ => path,
+        };
         match self.mode {
             PickMode::Open if path.is_file() => PickEvent::Chosen(path),
             PickMode::Open => {
@@ -423,7 +457,6 @@ fn list(dir: &Path) -> std::io::Result<Vec<Item>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::Stroke;
 
     /// A directory with `sub/inner.txt`, `b.txt`, `A.txt` and `.hidden`.
     struct Tree(PathBuf);
@@ -530,6 +563,31 @@ mod tests {
             key(&mut p, Key::Return),
             PickEvent::Chosen(t.0.join("new.txt"))
         );
+    }
+
+    #[test]
+    fn typed_saves_get_the_filetype_suffix() {
+        let t = Tree::new("filetype");
+        let mut p = FilePicker::save(None).typed(0xAFF, "DrawFile");
+        assert_eq!(p.name, "DrawFile,aff");
+        send(
+            &mut p,
+            Input::Key(Stroke {
+                key: Key::Char('u'),
+                ctrl: true,
+                shift: false,
+            }),
+        );
+        assert_eq!(p.name, "", "Ctrl-U clears the field");
+        let cases = [
+            ("pic", t.0.join("pic,aff")),
+            ("pic,aff", t.0.join("pic,aff")),
+            ("b.txt", t.0.join("b.txt,aff")),
+        ];
+        for (name, want) in cases {
+            let mut p = FilePicker::new(PickMode::Save, &t.0, name).typed(0xAFF, "DrawFile");
+            assert_eq!(key(&mut p, Key::Return), PickEvent::Chosen(want), "{name}");
+        }
     }
 
     #[test]

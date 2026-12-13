@@ -12,8 +12,18 @@ A RISC OS look-and-feel toolkit for small Rust applications, shared by
   drawing, the stack of cascading menus
 - `command`, `keymap` — `NAME "arg":NAME` command strings, `Keys` files
 - `input` — Select/Menu/Adjust and keyboard input
-- `frontend` (feature `winit`) — windows, presenting, input translation,
-  sway focus, resize drags, config files, system clipboard
+- `frontend` (feature `winit`) — the event loop, windows, presenting,
+  input translation, sway focus, resize drags, config files, clipboard
+- `store`, `time` — files and clock, natively and in the browser
+
+## In the browser
+
+Built for `wasm32-unknown-unknown`, windows are canvases on the page and
+`store` keeps files in the browser's local storage (a few MB), under
+`/home`. An upload field above the windows, or dropping files on the
+page, puts files there; `store::download` hands a saved file out as a
+download. Applications build their page with `scripts/web.sh` and
+publish it with the reusable `pages.yml` workflow.
 
 ```toml
 wimp = { git = "https://github.com/slaxor/wimp", features = ["winit"] }

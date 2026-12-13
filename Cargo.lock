@@ -1681,7 +1681,11 @@ name = "wimp"
 version = "0.1.3"
 dependencies = [
  "arboard",
+ "js-sys",
  "softbuffer",
+ "wasm-bindgen",
+ "web-sys",
+ "web-time",
  "winit",
 ]
 

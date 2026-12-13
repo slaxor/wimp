@@ -9,7 +9,6 @@
 //! save picker with a filetype gives the chosen name that type's `,xxx`
 //! suffix.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::canvas::{Canvas, Rect};
@@ -18,6 +17,7 @@ use crate::font::Font;
 use crate::input::{Button, Input};
 use crate::keymap::{Key, Stroke};
 use crate::palette::{BLACK, CREAM, DARK_BLUE, GREY1, GREY2, GREY4, RED, WHITE};
+use crate::store::{self, Entry as Item};
 
 const PARENT: &str = "^";
 const PAD: i32 = 4;
@@ -36,12 +36,6 @@ pub enum PickEvent {
     Redraw,
     Chosen(PathBuf),
     Cancelled,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Item {
-    name: String,
-    dir: bool,
 }
 
 /// An open file picker.
@@ -267,7 +261,7 @@ impl FilePicker {
             return PickEvent::Redraw;
         }
         let path = resolve(&self.dir, &name);
-        if path.is_dir() {
+        if store::is_dir(&path) {
             self.enter(&path);
             self.name.clear();
             return PickEvent::Redraw;
@@ -277,12 +271,12 @@ impl FilePicker {
             _ => path,
         };
         match self.mode {
-            PickMode::Open if path.is_file() => PickEvent::Chosen(path),
+            PickMode::Open if store::is_file(&path) => PickEvent::Chosen(path),
             PickMode::Open => {
                 self.note = Some(format!("No file {}", path.display()));
                 PickEvent::Redraw
             }
-            PickMode::Save if path.exists() && self.overwrite.as_ref() != Some(&path) => {
+            PickMode::Save if store::exists(&path) && self.overwrite.as_ref() != Some(&path) => {
                 self.note = Some("File exists: OK again replaces it".into());
                 self.overwrite = Some(path);
                 PickEvent::Redraw
@@ -413,17 +407,16 @@ fn text(canvas: &mut Canvas, font: &Font, r: Rect, s: &str, ink: u32, tail: bool
 fn start_dir(current: Option<&Path>) -> PathBuf {
     current
         .and_then(Path::parent)
-        .filter(|p| p.is_dir())
+        .filter(|p| store::is_dir(p))
         .map(Path::to_path_buf)
-        .or_else(|| std::env::current_dir().ok())
+        .or_else(store::current_dir)
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
 /// `name` relative to `dir`, `~/` meaning the home directory.
 fn resolve(dir: &Path, name: &str) -> PathBuf {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-    let path = match (name.strip_prefix("~/"), home) {
-        (Some(rest), Some(home)) => Path::new(&home).join(rest),
+    let path = match (name.strip_prefix("~/"), store::home()) {
+        (Some(rest), Some(home)) => home.join(rest),
         _ => dir.join(name),
     };
     let mut clean = PathBuf::new();
@@ -442,12 +435,8 @@ fn resolve(dir: &Path, name: &str) -> PathBuf {
 /// Directories first, then files, each by name ignoring case; dot files
 /// left out.
 fn list(dir: &Path) -> std::io::Result<Vec<Item>> {
-    let mut items: Vec<Item> = fs::read_dir(dir)?
-        .filter_map(Result::ok)
-        .map(|e| Item {
-            name: e.file_name().to_string_lossy().into_owned(),
-            dir: e.path().is_dir(),
-        })
+    let mut items: Vec<Item> = store::list(dir)?
+        .into_iter()
         .filter(|i| !i.name.starts_with('.'))
         .collect();
     items.sort_by_key(|i| (!i.dir, i.name.to_lowercase()));
@@ -457,6 +446,7 @@ fn list(dir: &Path) -> std::io::Result<Vec<Item>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     /// A directory with `sub/inner.txt`, `b.txt`, `A.txt` and `.hidden`.
     struct Tree(PathBuf);

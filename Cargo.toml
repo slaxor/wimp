@@ -6,9 +6,17 @@ license = "GPL-3.0-only"
 description = "RISC OS look-and-feel toolkit: window furniture, menus, bitmap fonts, software rendering"
 
 [dependencies]
-arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"], optional = true }
 softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
+web-time = "1.1.0"
 winit = { version = "0.30.13", default-features = false, features = ["wayland", "wayland-dlopen", "x11", "rwh_06"], optional = true }
 
 [features]
 winit = ["dep:winit", "dep:softbuffer", "dep:arboard"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3.107"
+wasm-bindgen = "0.2.130"
+web-sys = { version = "0.3.107", features = ["Blob", "BlobPropertyBag", "Document", "DragEvent", "DataTransfer", "Element", "Event", "File", "FileList", "FileReader", "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "Node", "Storage", "Url", "Window", "console"] }

@@ -1,6 +1,6 @@
 //! Translation of winit input into [`crate::input::Input`].
 
-use std::time::{Duration, Instant};
+use crate::time::{Duration, Instant};
 
 use crate::input::{Button, Input};
 use crate::keymap::{Key, Stroke};

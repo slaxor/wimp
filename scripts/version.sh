@@ -107,7 +107,9 @@ release() {
   if [[ -f "${hashes_file}" ]]; then
     git add "${hashes_file}"
   fi
-  git commit --quiet --message "Release ${tag}"
+  if ! git diff --cached --quiet; then
+    git commit --quiet --message "Release ${tag}"
+  fi
   git tag --annotate "${tag}" --message "${tag}"
   git push --atomic origin HEAD "refs/tags/${tag}"
 }

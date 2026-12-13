@@ -14,3 +14,11 @@ lint:
 fix:
     cargo clippy --all-targets --all-features --fix --allow-dirty
     cargo fmt --all
+
+# Sets the version in Cargo.toml and Cargo.lock.
+bump version:
+    scripts/version.sh bump {{version}}
+
+# Bumps, commits, tags v<version>, pushes branch and tag.
+release version: lint test
+    scripts/version.sh release {{version}}

@@ -1,0 +1,341 @@
+# Builds and publishes a release of a wimp application, called from the
+# application's own workflow on a version tag:
+#
+#   release:
+#     if: startsWith(github.ref, 'refs/tags/v')
+#     needs: test
+#     permissions:
+#       contents: write
+#     uses: slaxor/wimp/.github/workflows/release.yml@master
+#     with:
+#       app: drawplus
+#       package: drawplus-gui
+#       description: Vector drawing the RISC OS Draw and DrawPlus way
+#       docs: README.md LICENSE LICENSE.spleen
+#
+# The release gets, for version 1.2.3:
+#   - archives: <app>-v1.2.3-<target>.tar.gz / .zip for Linux, macOS, Windows
+#   - Linux packages for x86_64 and aarch64: .deb, .rpm, Arch .pkg.tar.zst
+#   - macOS: <app>-1.2.3-macos.dmg, a universal .app, ad-hoc signed
+#   - Windows: <app>-1.2.3-windows-x64-setup.exe (NSIS)
+#   - SHA256SUMS
+#
+# The application provides packaging/<app>.desktop, and optionally
+# packaging/<app>.xml (shared-mime-info) for its file types. A repository
+# with files some systems cannot check out names the directories to use
+# in `sources`, packaging included.
+
+name: release
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: Name of the binary and of the packages
+        required: true
+        type: string
+      package:
+        description: Cargo package that builds the binary
+        required: true
+        type: string
+      description:
+        description: One line about the application
+        required: true
+        type: string
+      docs:
+        description: Files shipped along, space separated
+        required: true
+        type: string
+      section:
+        description: Debian section
+        required: false
+        type: string
+        default: misc
+      depends:
+        description: Further runtime packages, same name on Debian, Fedora and Arch
+        required: false
+        type: string
+        default: ""
+      recommends:
+        description: Packages that help, same name on Debian, Fedora and Arch
+        required: false
+        type: string
+        default: ""
+      sources:
+        description: Directories to check out (sparse), all when empty; packaging/ must be among them
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  APP: ${{ inputs.app }}
+  MAINTAINER: slaxor <slaxor@users.noreply.github.com>
+  NFPM_VERSION: 2.49.1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+      PACKAGE: ${{ inputs.package }}
+      DOCS: ${{ inputs.docs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ${{ inputs.sources }}
+      - run: rustup toolchain install stable --profile minimal --target "${TARGET}" && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo build --release --locked --target "${TARGET}" --package "${PACKAGE}"
+      - name: archive
+        run: |
+          exe="${APP}"
+          if [[ "${TARGET}" == *windows* ]]; then exe="${APP}.exe"; fi
+          name="${APP}-${GITHUB_REF_NAME}-${TARGET}"
+          mkdir -p "dist/${name}" bin
+          cp "target/${TARGET}/release/${exe}" bin/
+          read -ra doc_files <<< "${DOCS}"
+          cp "bin/${exe}" "${doc_files[@]}" "dist/${name}/"
+          cd dist || exit 1
+          if [[ "${TARGET}" == *windows* ]]; then
+            7z a -tzip "${name}.zip" "${name}"
+          else
+            tar czf "${name}.tar.gz" "${name}"
+          fi
+          rm -r "${name}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.target }}
+          path: dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: bin/*
+
+  linux:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      DESCRIPTION: ${{ inputs.description }}
+      SECTION: ${{ inputs.section }}
+      DEPENDS: ${{ inputs.depends }}
+      RECOMMENDS: ${{ inputs.recommends }}
+      DOCS: ${{ inputs.docs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ${{ inputs.sources }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*-linux-gnu
+          path: bin
+      - run: pipx install "nfpm==${NFPM_VERSION}"
+      - name: nfpm.yaml
+        run: |
+          read -ra extra <<< "${DEPENDS}"
+          read -ra recommended <<< "${RECOMMENDS}"
+          list() {
+            local indent="$1" key="$2"
+            shift 2
+            echo "${indent}${key}:"
+            for package in "$@"; do
+              echo "${indent}  - ${package}"
+            done
+          }
+          {
+            echo "name: ${APP}"
+            echo "arch: \${ARCH}"
+            echo "platform: linux"
+            echo "version: \${VERSION}"
+            echo "section: ${SECTION}"
+            echo "priority: optional"
+            echo "maintainer: ${MAINTAINER}"
+            echo "description: ${DESCRIPTION}"
+            echo "homepage: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+            echo "license: GPL-3.0-only"
+            list "" depends libwayland-client0 libxkbcommon0 libx11-6 libxcursor1 libxi6 libxrandr2 "${extra[@]}"
+            if (( ${#recommended[@]} > 0 )); then
+              list "" recommends "${recommended[@]}"
+            fi
+            echo "archlinux:"
+            echo "  packager: ${MAINTAINER}"
+            echo "overrides:"
+            echo "  rpm:"
+            list "    " depends libwayland-client libxkbcommon libX11 libXcursor libXi libXrandr "${extra[@]}"
+            echo "  archlinux:"
+            list "    " depends wayland libxkbcommon libx11 libxcursor libxi libxrandr "${extra[@]}"
+            echo "contents:"
+            echo "  - src: staged/${APP}"
+            echo "    dst: /usr/bin/${APP}"
+            echo "    file_info: { mode: 0755 }"
+            echo "  - src: packaging/${APP}.desktop"
+            echo "    dst: /usr/share/applications/${APP}.desktop"
+            if [[ -f "packaging/${APP}.xml" ]]; then
+              echo "  - src: packaging/${APP}.xml"
+              echo "    dst: /usr/share/mime/packages/${APP}.xml"
+            fi
+            read -ra doc_files <<< "${DOCS}"
+            for doc in "${doc_files[@]}"; do
+              echo "  - src: ${doc}"
+              echo "    dst: /usr/share/doc/${APP}/${doc}"
+            done
+          } > nfpm.yaml
+          cat nfpm.yaml
+      - name: packages
+        run: |
+          mkdir -p dist
+          export VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p staged
+          for pair in x86_64-unknown-linux-gnu:amd64 aarch64-unknown-linux-gnu:arm64; do
+            export ARCH="${pair##*:}"
+            cp "bin/bin-${pair%%:*}/${APP}" "staged/${APP}"
+            for format in deb rpm archlinux; do
+              nfpm package --config nfpm.yaml --packager "${format}" --target dist/
+            done
+          done
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux
+          path: dist/*
+
+  macos:
+    needs: build
+    runs-on: macos-latest
+    env:
+      DESCRIPTION: ${{ inputs.description }}
+      DOCS: ${{ inputs.docs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ${{ inputs.sources }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*-apple-darwin
+          path: bin
+      - name: dmg
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          contents="dmg/${APP}.app/Contents"
+          mkdir -p "${contents}/MacOS" dist
+          lipo -create -output "${contents}/MacOS/${APP}" \
+            "bin/bin-aarch64-apple-darwin/${APP}" "bin/bin-x86_64-apple-darwin/${APP}"
+          chmod 755 "${contents}/MacOS/${APP}"
+          cat > "${contents}/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>${APP}</string>
+            <key>CFBundleDisplayName</key><string>${APP}</string>
+            <key>CFBundleExecutable</key><string>${APP}</string>
+            <key>CFBundleIdentifier</key><string>io.github.slaxor.${APP}</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${version}</string>
+            <key>CFBundleVersion</key><string>${version}</string>
+            <key>CFBundleGetInfoString</key><string>${DESCRIPTION}</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          read -ra doc_files <<< "${DOCS}"
+          cp "${doc_files[@]}" dmg/
+          ln -s /Applications dmg/Applications
+          codesign --force --deep --sign - "dmg/${APP}.app"
+          hdiutil create -volname "${APP}" -srcfolder dmg -ov -format UDZO "dist/${APP}-${version}-macos.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-macos
+          path: dist/*
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    env:
+      DOCS: ${{ inputs.docs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ${{ inputs.sources }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-x86_64-pc-windows-msvc
+          path: stage
+      - run: choco install nsis --no-progress --yes
+      - name: installer
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          read -ra doc_files <<< "${DOCS}"
+          cp "${doc_files[@]}" stage/
+          mkdir -p dist
+          cat > installer.nsi <<'EOF'
+          Unicode true
+          Name "${APP} ${VERSION}"
+          OutFile "dist\${APP}-${VERSION}-windows-x64-setup.exe"
+          InstallDir "$PROGRAMFILES64\${APP}"
+          RequestExecutionLevel admin
+          !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
+          Page directory
+          Page instfiles
+          UninstPage uninstConfirm
+          UninstPage instfiles
+          Section
+            SetShellVarContext all
+            SetOutPath "$INSTDIR"
+            File "stage\*.*"
+            WriteUninstaller "$INSTDIR\uninstall.exe"
+            CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${APP}.exe"
+            WriteRegStr HKLM "${UNINSTALL}" "DisplayName" "${APP}"
+            WriteRegStr HKLM "${UNINSTALL}" "DisplayVersion" "${VERSION}"
+            WriteRegStr HKLM "${UNINSTALL}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+          SectionEnd
+          Section "Uninstall"
+            SetShellVarContext all
+            Delete "$SMPROGRAMS\${APP}.lnk"
+            RMDir /r "$INSTDIR"
+            DeleteRegKey HKLM "${UNINSTALL}"
+          SectionEnd
+          EOF
+          "/c/Program Files (x86)/NSIS/makensis.exe" -V2 "-DAPP=${APP}" "-DVERSION=${version}" installer.nsi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows
+          path: dist/*
+
+  release:
+    needs: [build, linux, macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum -- * > SHA256SUMS
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --generate-notes dist/*

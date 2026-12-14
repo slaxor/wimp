@@ -50,22 +50,27 @@ impl Shared {
         local::remove_file(Path::new(CONFIG))
     }
 
+    /// The object `key`.
     pub fn get(&self, key: &str) -> io::Result<Vec<u8>> {
         Ok(self.request("GET", key, &[], &[])?.body)
     }
 
+    /// Writes `bytes` to the object `key`.
     pub fn put(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
         self.request("PUT", key, &[], bytes).map(drop)
     }
 
+    /// Deletes the object `key`.
     pub fn delete(&self, key: &str) -> io::Result<()> {
         self.request("DELETE", key, &[], &[]).map(drop)
     }
 
+    /// Whether the object `key` exists.
     pub fn is_file(&self, key: &str) -> bool {
         !key.is_empty() && self.request("HEAD", key, &[], &[]).is_ok()
     }
 
+    /// Whether `key` is a directory: the root, or a prefix with objects below.
     pub fn is_dir(&self, key: &str) -> bool {
         key.is_empty()
             || self

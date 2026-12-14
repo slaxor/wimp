@@ -71,8 +71,11 @@ pub trait MenuHost {
 
 /// What the menus need to build and place themselves.
 pub struct MenuContext<'a> {
+    /// The menus file's menus.
     pub menus: &'a MenuSet,
+    /// The application.
     pub host: &'a dyn MenuHost,
+    /// The font menus are drawn in.
     pub font: &'a Font,
     /// The window area menus must stay inside.
     pub bounds: Rect,
@@ -81,12 +84,16 @@ pub struct MenuContext<'a> {
 /// The outcome of a press or motion while menus are open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuEvent {
+    /// Nothing to do.
     None,
+    /// The menus changed: draw them again.
     Redraw,
     /// Run `calls`; with Adjust the menus stay open and should be
     /// [`Popups::refresh`]ed afterwards.
     Run {
+        /// What the chosen entry runs.
         calls: Vec<Call>,
+        /// Whether the menus are still open (Adjust).
         keep_open: bool,
     },
 }

@@ -3,6 +3,18 @@
 //! Ctrl-U clears the field, and a click puts the caret at the nearest gap
 //! between characters. Text longer than the field scrolls so the caret
 //! stays in view.
+//!
+//! ```
+//! use wimp::field::TextField;
+//! use wimp::keymap::{Key, Stroke};
+//!
+//! let mut field = TextField::new("Pats");
+//! field.key(Stroke::plain(Key::Left));
+//! field.key(Stroke::plain(Key::Backspace));
+//! field.insert('d');
+//! assert_eq!((field.text(), field.caret()), ("Pads", 3));
+//! assert!(!field.key(Stroke::plain(Key::Up)), "not a key for the field");
+//! ```
 
 use crate::canvas::{Canvas, Rect};
 use crate::font::Font;
@@ -28,14 +40,17 @@ impl TextField {
         }
     }
 
+    /// The text.
     pub fn text(&self) -> &str {
         &self.text
     }
 
+    /// Whether the text is empty.
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
 
+    /// Where the caret is, in characters from the start.
     pub fn caret(&self) -> usize {
         self.caret
     }
@@ -45,6 +60,7 @@ impl TextField {
         *self = TextField::new(text);
     }
 
+    /// Types `c` at the caret.
     pub fn insert(&mut self, c: char) {
         self.text.insert(self.byte(self.caret), c);
         self.caret += 1;

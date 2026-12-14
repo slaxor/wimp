@@ -1,12 +1,24 @@
 //! Zap command strings: `NAME [arg]` calls joined by `:`, e.g.
 //! `DELLINE:PASTE:UP:PASTE`, `DELETE "PREV"`, `FFLAGS_TOGGLE &DD1B`.
+//!
+//! ```
+//! use wimp::command::{self, Arg, Call};
+//!
+//! let calls = command::parse("DELLINE:DELETE \"PREV\":GOTO 12").expect("valid");
+//! assert_eq!(calls[1].str(), Some("PREV"));
+//! assert_eq!(calls[2].arg, Some(Arg::Int(12)));
+//! assert_eq!(command::render(&calls), "DELLINE:DELETE \"PREV\":GOTO 12");
+//! assert!(command::parse("FIND \"open").is_err());
+//! ```
 
 use std::fmt;
 
 /// The single optional parameter of a command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Arg {
+    /// A number, written in decimal or as `&` hex.
     Int(i64),
+    /// A string, written in double quotes.
     Str(String),
 }
 
@@ -31,7 +43,9 @@ impl From<String> for Arg {
 /// One command invocation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
+    /// The command, upper case as in keys and menus files.
     pub name: String,
+    /// Its parameter, if any.
     pub arg: Option<Arg>,
 }
 

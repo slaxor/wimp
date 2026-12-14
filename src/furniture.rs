@@ -1,4 +1,29 @@
 //! RISC OS 3.5+ style window furniture: tool icons, title bar, scroll bars.
+//!
+//! A window is its [`Layout`]: where each [`Part`] is, and which part a
+//! click hit. The application draws the work area, then the furniture
+//! around it.
+//!
+//! ```
+//! use wimp::canvas::Canvas;
+//! use wimp::font::Font;
+//! use wimp::furniture::{self, Extent, Furniture, Layout, Part};
+//!
+//! let layout = Layout { w: 320, h: 200 };
+//! assert_eq!(layout.hit(5, 5), Some(Part::Back));
+//! assert_eq!(layout.hit(160, 100), Some(Part::Work));
+//!
+//! let lines = Extent { total: 120, visible: 10, offset: 0 };
+//! let mut pixels = vec![0; 320 * 200];
+//! let mut canvas = Canvas::new(&mut pixels, 320, 200);
+//! let window = Furniture {
+//!     title: "notes,fff",
+//!     focused: true,
+//!     vertical: lines,
+//!     horizontal: Extent { total: 1, visible: 1, offset: 0 },
+//! };
+//! furniture::draw(&mut canvas, &layout, &Font::spleen(), &window);
+//! ```
 
 use crate::canvas::{Canvas, Rect};
 use crate::font::Font;
@@ -10,17 +35,29 @@ pub const TOOL: i32 = 22;
 /// A clickable region of a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
+    /// The back icon, top left.
     Back,
+    /// The close icon.
     Close,
+    /// The title bar.
     Title,
+    /// The toggle-size icon, top right.
     Toggle,
+    /// The scroll-up arrow.
     Up,
+    /// The scroll-down arrow.
     Down,
+    /// The vertical scroll well, slider included.
     VWell,
+    /// The scroll-left arrow.
     Left,
+    /// The scroll-right arrow.
     Right,
+    /// The horizontal scroll well, slider included.
     HWell,
+    /// The resize icon, bottom right.
     Resize,
+    /// The work area: what the application draws.
     Work,
 }
 
@@ -43,7 +80,9 @@ const HIT_ORDER: [Part; 12] = [
 /// one pixel so they share a single black border line, as on RISC OS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
+    /// Window width.
     pub w: i32,
+    /// Window height.
     pub h: i32,
 }
 
@@ -81,16 +120,23 @@ impl Layout {
 /// Extent of a document along one axis, in arbitrary units (lines, columns).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Extent {
+    /// The whole document.
     pub total: i32,
+    /// The part of it in view.
     pub visible: i32,
+    /// Where the view starts.
     pub offset: i32,
 }
 
 /// Everything furniture drawing needs to know about a window.
 pub struct Furniture<'a> {
+    /// Shown in the title bar.
     pub title: &'a str,
+    /// Whether the window has the input focus: a cream title bar.
     pub focused: bool,
+    /// Drives the vertical scroll bar.
     pub vertical: Extent,
+    /// Drives the horizontal scroll bar.
     pub horizontal: Extent,
 }
 

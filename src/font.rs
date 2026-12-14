@@ -1,4 +1,21 @@
 //! Fixed-pitch bitmap fonts loaded from BDF, drawn ZapRedraw-style.
+//!
+//! [`Font::spleen`] is the bundled font: Spleen, 8 x 16 logical pixels,
+//! with a 16 x 32 face for canvases at scale 2 and more.
+//!
+//! ```
+//! use wimp::canvas::Canvas;
+//! use wimp::font::Font;
+//! use wimp::palette::{BLACK, WHITE};
+//!
+//! let font = Font::spleen();
+//! assert_eq!((font.width, font.height), (8, 16));
+//! let mut pixels = vec![WHITE; 64 * 16];
+//! let mut canvas = Canvas::new(&mut pixels, 64, 16);
+//! let used = font.draw_str(&mut canvas, 0, 0, "Hello", BLACK);
+//! assert_eq!(used, font.str_width("Hello"));
+//! assert!(pixels.contains(&BLACK));
+//! ```
 
 use std::collections::HashMap;
 use std::fmt;
@@ -8,7 +25,9 @@ use crate::canvas::Canvas;
 /// One fixed-pitch bitmap face. Every glyph is normalised to a full
 /// `width` x `height` cell, one `u32` per row, leftmost pixel in bit `width - 1`.
 pub struct Face {
+    /// Cell width in pixels.
     pub width: i32,
+    /// Cell height in pixels.
     pub height: i32,
     glyphs: HashMap<char, Vec<u32>>,
     blank: Vec<u32>,
@@ -17,7 +36,9 @@ pub struct Face {
 /// A font as layout sees it: a logical cell size plus faces for several
 /// device resolutions. The first face defines the logical cell.
 pub struct Font {
+    /// Logical cell width.
     pub width: i32,
+    /// Logical cell height.
     pub height: i32,
     faces: Vec<Face>,
 }

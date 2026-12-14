@@ -1,5 +1,22 @@
 //! Key bindings in the spirit of Zap's Keys file, one per line:
 //! `[s][c]Key  COMMAND[:COMMAND...]`, `s` = Shift, `c` = Ctrl, `|` comments.
+//!
+//! ```
+//! use wimp::command::Call;
+//! use wimp::keymap::{Key, Keymap, Stroke};
+//!
+//! let keys = Keymap::parse(
+//!     "| file\n\
+//!      F3     SAVE\n\
+//!      cS     SAVE\n\
+//!      scF2   CLOSEWINDOW\n\
+//!      cK     DELLINE:PASTE\n",
+//! ).expect("valid keys");
+//! let f3 = Stroke::plain(Key::F(3));
+//! assert_eq!(keys.get(&f3), Some(&[Call::new("SAVE")][..]));
+//! assert_eq!(keys.key_for(&[Call::new("SAVE")]), Some(f3), "fewest modifiers");
+//! assert_eq!(Stroke::parse("scF2").map(|s| s.label()).as_deref(), Some("↑^F2"));
+//! ```
 
 use std::collections::HashMap;
 use std::fmt;
@@ -10,30 +27,50 @@ use crate::command::{self, Call};
 /// keymap together with Ctrl; plain typing is inserted directly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Key {
+    /// Cursor left.
     Left,
+    /// Cursor right.
     Right,
+    /// Cursor up.
     Up,
+    /// Cursor down.
     Down,
+    /// Home.
     Home,
+    /// End (Copy on RISC OS keyboards).
     End,
+    /// Page Up.
     PageUp,
+    /// Page Down.
     PageDown,
+    /// Backspace.
     Backspace,
+    /// Delete.
     Delete,
+    /// Insert.
     Insert,
+    /// Return or Enter.
     Return,
+    /// Tab.
     Tab,
+    /// Escape.
     Escape,
+    /// The space bar, when it comes with Ctrl.
     Space,
+    /// Function key F1 to F12.
     F(u8),
+    /// A letter (lower case) or digit, when it comes with Ctrl.
     Char(char),
 }
 
 /// A key with the modifiers held while pressing it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Stroke {
+    /// The key.
     pub key: Key,
+    /// Ctrl was held.
     pub ctrl: bool,
+    /// Shift was held.
     pub shift: bool,
 }
 
@@ -144,7 +181,9 @@ impl fmt::Display for Stroke {
 /// A key press as LEARN records it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keypress {
+    /// A key that is not plain typing.
     Stroke(Stroke),
+    /// A character typed.
     Char(char),
 }
 
@@ -160,7 +199,9 @@ pub struct Macros {
 /// A parse error with its 1-based line number.
 #[derive(Debug, PartialEq, Eq)]
 pub struct KeymapError {
+    /// 1-based line number.
     pub line: usize,
+    /// What is wrong.
     pub msg: String,
 }
 

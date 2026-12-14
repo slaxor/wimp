@@ -1,7 +1,13 @@
-//! winit and softbuffer plumbing shared by the applications: the event
-//! loop, windows, presenting a [`Canvas`], input translation, sway focus,
-//! resize drags, configuration files and the clipboard. Natively and in
-//! the browser alike; what differs lives in `native.rs` and `web.rs`.
+//! Windows on screen, natively (Wayland, X11, Windows, macOS) and in the
+//! browser: [`run`] opens one for each [`View`] and carries out their
+//! [`crate::app::Action`]s. Around it: configuration files, the system
+//! clipboard and a place for messages without a window.
+//!
+//! The windows have no decorations of the window manager's: views draw
+//! RISC OS furniture themselves (see [`crate::furniture`]). The pixel
+//! scale follows the display, rounded to a whole number, or
+//! `WIMP_SCALE`. Under sway, the back icon and window cycling go through
+//! sway's marks, since Wayland lets no program raise its own windows.
 
 mod keys;
 #[cfg_attr(not(target_arch = "wasm32"), path = "native.rs")]
@@ -134,8 +140,9 @@ fn integer_scale(factor: f64) -> u32 {
         .unwrap_or_else(|| factor.round().max(1.0) as u32)
 }
 
-/// `~/.config/<app>` (`$XDG_CONFIG_HOME/<app>`, on Windows
-/// `%APPDATA%\<app>`, in the browser in its home directory).
+/// Where `app` keeps its configuration: `~/.config/<app>`
+/// (`$XDG_CONFIG_HOME/<app>`), on Windows `%APPDATA%\<app>`, in the
+/// browser `/home/.config/<app>` in [`crate::store`].
 pub fn config_dir(app: &str) -> Option<PathBuf> {
     let base = env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -145,7 +152,15 @@ pub fn config_dir(app: &str) -> Option<PathBuf> {
     Some(base.join(app))
 }
 
-/// The configuration file `name` of `app`, or `default` if there is none.
+/// The configuration file `name` of `app` (see [`config_dir`]), or
+/// `default` if there is none. Applications bundle their default keys
+/// and menus and let the user's own files replace them.
+///
+/// ```no_run
+/// let keys = wimp::frontend::read_config("hello", "keys", "F3 SAVE\n")?;
+/// let keymap = wimp::keymap::Keymap::parse(&keys)?;
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn read_config(app: &str, name: &str, default: &str) -> io::Result<String> {
     let Some(path) = config_dir(app).map(|d| d.join(name)) else {
         return Ok(default.into());

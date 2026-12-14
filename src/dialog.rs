@@ -4,6 +4,36 @@
 //! the highlight, Escape and closing the window take the cancel button,
 //! a button's first letter takes that button, and Select on a button
 //! takes it.
+//!
+//! ```
+//! use wimp::canvas::Rect;
+//! use wimp::dialog::{Dialog, DialogEvent};
+//! use wimp::font::Font;
+//! use wimp::input::Input;
+//! use wimp::keymap::{Key, Stroke};
+//!
+//! #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+//! enum Close { Discard, Cancel, Save }
+//!
+//! let ask = || {
+//!     Dialog::new("notes,fff", "Save the changes before closing?")
+//!         .button("Discard", Close::Discard)
+//!         .button("Cancel", Close::Cancel)
+//!         .cancel()
+//!         .button("Save", Close::Save)
+//!         .default()
+//! };
+//! let (window, font) = (Rect::new(0, 0, 640, 480), Font::spleen());
+//! let cases = [
+//!     (Input::Key(Stroke::plain(Key::Return)), Close::Save),
+//!     (Input::Key(Stroke::plain(Key::Escape)), Close::Cancel),
+//!     (Input::CloseRequest, Close::Cancel),
+//!     (Input::Char('d'), Close::Discard),
+//! ];
+//! for (input, answer) in cases {
+//!     assert_eq!(ask().handle(input, window, &font), DialogEvent::Chosen(answer));
+//! }
+//! ```
 
 use crate::canvas::{Canvas, Rect};
 use crate::font::Font;
@@ -16,8 +46,11 @@ const PAD: i32 = 6;
 /// What a [`Dialog`] makes of an input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialogEvent<T> {
+    /// Nothing to do.
     None,
+    /// The dialog changed: draw it again.
     Redraw,
+    /// A button was chosen; the dialog is done.
     Chosen(T),
 }
 

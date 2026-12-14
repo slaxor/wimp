@@ -1,6 +1,16 @@
 //! RISC OS filetypes on other filesystems, kept as a `,xxx` suffix on the
 //! name the way HostFS, NFS and unzip on RISC OS do: `logo,aff` is a
 //! DrawFile (&AFF).
+//!
+//! ```
+//! use std::path::Path;
+//! use wimp::filetype;
+//!
+//! assert_eq!(filetype::of(Path::new("logo,aff")), Some(0xaff));
+//! assert_eq!(filetype::of(Path::new("logo.svg")), None);
+//! assert_eq!(filetype::with(Path::new("logo"), 0xaff), Path::new("logo,aff"));
+//! assert_eq!(filetype::with(Path::new("logo,fff"), 0xaff), Path::new("logo,aff"));
+//! ```
 
 use std::path::{Path, PathBuf};
 

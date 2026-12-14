@@ -8,6 +8,28 @@
 //! empty field goes to the parent. Saving over an existing file needs a second OK. A
 //! save picker with a filetype gives the chosen name that type's `,xxx`
 //! suffix.
+//!
+//! The picker is drawn over the window and gets its input until it reports
+//! [`PickEvent::Chosen`] or [`PickEvent::Cancelled`]:
+//!
+//! ```
+//! use wimp::canvas::Rect;
+//! use wimp::filepicker::{FilePicker, PickEvent, PickMode};
+//! use wimp::font::Font;
+//! use wimp::input::Input;
+//! use wimp::keymap::{Key, Stroke};
+//!
+//! let dir = std::env::temp_dir().join(format!("wimp-picker-{}", std::process::id()));
+//! std::fs::create_dir_all(&dir)?;
+//! let mut picker = FilePicker::new(PickMode::Save, &dir, "").typed(0xaff, "drawing");
+//! assert_eq!(picker.name(), "drawing,aff");
+//!
+//! let (window, font) = (Rect::new(0, 0, 640, 480), Font::spleen());
+//! let enter = Input::Key(Stroke::plain(Key::Return));
+//! assert_eq!(picker.handle(enter, window, &font), PickEvent::Chosen(dir.join("drawing,aff")));
+//! # std::fs::remove_dir(&dir)?;
+//! # Ok::<(), std::io::Error>(())
+//! ```
 
 use std::path::{Path, PathBuf};
 
@@ -26,16 +48,22 @@ const PAD: i32 = 4;
 /// Whether the picker opens an existing file or names one to save.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickMode {
+    /// Pick an existing file.
     Open,
+    /// Name a file to write, existing or not.
     Save,
 }
 
 /// What a picker reports after an input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PickEvent {
+    /// Nothing to do.
     None,
+    /// The picker changed: draw it again.
     Redraw,
+    /// The user chose this file.
     Chosen(PathBuf),
+    /// The user gave up.
     Cancelled,
 }
 

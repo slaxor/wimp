@@ -6,14 +6,21 @@ use super::Entry;
 /// Where the shared space is and the key that may use it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Shared {
+    /// The server, e.g. `https://s3.example.org`.
     pub endpoint: String,
+    /// The bucket holding the shared files.
     pub bucket: String,
+    /// The S3 region; Garage's default is `garage`.
     pub region: String,
+    /// The key ID requests are signed with.
     pub access_key: String,
+    /// The secret of that key.
     pub secret_key: String,
 }
 
 impl Shared {
+    /// Settings from the `name = value` lines of `text`; `None` unless endpoint,
+    /// bucket and key are all there.
     pub fn parse(text: &str) -> Option<Shared> {
         let mut shared = Shared::default();
         for (name, value) in text.lines().filter_map(|l| l.split_once('=')) {
@@ -38,6 +45,7 @@ impl Shared {
         complete.then_some(shared)
     }
 
+    /// The settings as [`Shared::parse`] reads them.
     pub fn to_text(&self) -> String {
         format!(
             "endpoint = {}\nbucket = {}\nregion = {}\naccess_key = {}\nsecret_key = {}\n",

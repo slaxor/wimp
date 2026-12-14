@@ -14,10 +14,15 @@ const POINTER_OFFSET: i32 = 32;
 /// One menu entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
+    /// The text shown.
     pub label: String,
+    /// Whether it shows a submenu arrow.
     pub submenu: bool,
+    /// Whether a dividing line follows it.
     pub separator_after: bool,
+    /// Whether it shows a tick.
     pub ticked: bool,
+    /// Whether it is greyed out and cannot be chosen.
     pub shaded: bool,
     /// Key that runs the same command, shown right-aligned.
     pub shortcut: Option<String>,
@@ -54,15 +59,21 @@ impl Item {
 /// A menu definition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Menu {
+    /// Shown in the title bar.
     pub title: String,
+    /// The entries, top to bottom.
     pub items: Vec<Item>,
 }
 
 /// A menu on screen with its geometry and the entry under the pointer.
 pub struct Open {
+    /// What is shown.
     pub menu: Menu,
+    /// The whole menu on screen, title bar included.
     pub frame: Rect,
+    /// Each entry's area, in the order of `menu.items`.
     pub items: Vec<Rect>,
+    /// The entry under the pointer.
     pub highlight: Option<usize>,
 }
 

@@ -10,6 +10,36 @@
 //!     -                              separator after the previous entry
 //!     *   "help text"                ignored
 //! ```
+//!
+//! ```
+//! use wimp::command::Call;
+//! use wimp::menus::{MenuSet, Submenu};
+//!
+//! let src = "\
+//! .App \"Draw\"
+//!     \"Misc\"     > .Misc
+//!     \"Save\"     SAVE > SAVEAS
+//!     -
+//! #ifdef Devel
+//!     \"Debug\"    DEBUG
+//! #endif
+//! .Misc \"Misc\"
+//!     \"Info\"     INFO
+//! ";
+//! let menus = MenuSet::parse(src, &[]).expect("valid menus");
+//! let app = menus.get("App").expect("defined");
+//! let labels: Vec<_> = app.entries.iter().map(|e| e.label.as_str()).collect();
+//! assert_eq!(labels, ["Misc", "Save"]);
+//! assert_eq!(app.entries[1].command, Some(vec![Call::new("SAVE")]));
+//! assert_eq!(app.entries[1].submenu, Some(Submenu::Dynamic("SAVEAS".into())));
+//! assert!(app.entries[1].separator_after);
+//!
+//! let devel = MenuSet::parse(src, &["Devel"]).expect("valid menus");
+//! assert_eq!(devel.get("App").map(|m| m.entries.len()), Some(3));
+//!
+//! let typo = MenuSet::parse(".App \"Draw\"\n  \"Find\" FIND \"open\n", &[]);
+//! assert_eq!(typo.err().map(|e| e.line), Some(2));
+//! ```
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -28,18 +58,22 @@ pub enum Submenu {
 /// One menu entry as written in the source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
+    /// The text shown.
     pub label: String,
     /// What choosing it runs; parsed when the file is read.
     pub command: Option<Vec<Call>>,
     /// Where its submenu comes from.
     pub submenu: Option<Submenu>,
+    /// Whether a dividing line follows it.
     pub separator_after: bool,
 }
 
 /// A named menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuDef {
+    /// Shown in the title bar.
     pub title: String,
+    /// The entries, top to bottom.
     pub entries: Vec<Entry>,
 }
 
@@ -53,7 +87,9 @@ pub struct MenuSet {
 /// A parse error with its 1-based line number.
 #[derive(Debug, PartialEq, Eq)]
 pub struct MenusError {
+    /// 1-based line number.
     pub line: usize,
+    /// What is wrong.
     pub msg: String,
 }
 

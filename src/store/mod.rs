@@ -1,6 +1,22 @@
 //! The files applications keep: the filesystem natively, the browser's
 //! local storage on the web. The functions are the same for both; the
 //! browser adds that a saved file can be handed out with [`download`].
+//!
+//! ```
+//! use wimp::store;
+//!
+//! let dir = std::env::temp_dir().join(format!("wimp-doc-{}", std::process::id()));
+//! store::create_dir_all(&dir)?;
+//! let file = dir.join("hello,fff");
+//! store::write(&file, "Hello")?;
+//! assert_eq!(store::read_to_string(&file)?, "Hello");
+//! let names: Vec<_> = store::list(&dir)?.into_iter().map(|e| e.name).collect();
+//! assert_eq!(names, ["hello,fff"]);
+//! store::remove_file(&file)?;
+//! assert!(!store::exists(&file));
+//! # std::fs::remove_dir(&dir)?;
+//! # Ok::<(), std::io::Error>(())
+//! ```
 
 #[cfg_attr(not(target_arch = "wasm32"), path = "native.rs")]
 #[cfg_attr(target_arch = "wasm32", path = "web/mod.rs")]
@@ -19,7 +35,9 @@ use std::path::{Path, PathBuf};
 /// A directory entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
+    /// The file or directory name, without the path.
     pub name: String,
+    /// Whether it is a directory.
     pub dir: bool,
 }
 

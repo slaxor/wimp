@@ -1,5 +1,13 @@
 //! Clipboard access, provided by the front end; [`Memory`] for tests and
 //! for running without a system clipboard.
+//!
+//! ```
+//! use wimp::clipboard::{Clipboard, Memory};
+//!
+//! let mut clipboard = Memory::default();
+//! clipboard.set("copied".into());
+//! assert_eq!(clipboard.get().as_deref(), Some("copied"));
+//! ```
 
 /// Text clipboard shared with other applications.
 pub trait Clipboard {

@@ -3,13 +3,42 @@
 //! Drawing happens in logical pixels; a canvas with scale `n` maps each
 //! logical pixel to `n` x `n` device pixels. [`Canvas::put_device`] reaches
 //! single device pixels for detail finer than a logical pixel, such as text.
+//!
+//! ```
+//! use wimp::canvas::{Canvas, Rect};
+//! use wimp::palette::{BLACK, GREY1, RED};
+//!
+//! let (w, h) = (40, 20);
+//! let mut pixels = vec![0; (w * h) as usize];
+//! let mut canvas = Canvas::new(&mut pixels, w, h);
+//! canvas.fill(canvas.bounds(), GREY1);
+//! canvas.frame(Rect::new(2, 2, 10, 6), BLACK);
+//! canvas.put(5, 5, RED);
+//! assert_eq!((pixels[0], pixels[2 * 40 + 2], pixels[5 * 40 + 5]), (GREY1, BLACK, RED));
+//! ```
+//!
+//! At scale 2 the same drawing covers four times the device pixels:
+//!
+//! ```
+//! use wimp::canvas::{Canvas, Rect};
+//!
+//! let mut pixels = vec![0; 8 * 8];
+//! let mut canvas = Canvas::scaled(&mut pixels, 8, 8, 2);
+//! assert_eq!(canvas.bounds(), Rect::new(0, 0, 4, 4));
+//! canvas.put(0, 0, 0xFFFFFF);
+//! assert_eq!(&pixels[..3], &[0xFFFFFF, 0xFFFFFF, 0]);
+//! ```
 
 /// Axis-aligned rectangle in pixels, `x`/`y` is the top-left corner.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect {
+    /// Left edge.
     pub x: i32,
+    /// Top edge.
     pub y: i32,
+    /// Width; zero or less is empty.
     pub w: i32,
+    /// Height; zero or less is empty.
     pub h: i32,
 }
 

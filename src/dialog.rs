@@ -125,12 +125,12 @@ impl<T: Copy> Dialog<T> {
         let button_w = self
             .buttons
             .iter()
-            .map(|(label, _)| label.chars().count() as i32 * font.width + 4 * PAD)
+            .map(|(label, _)| font.str_width(label) + 4 * PAD)
             .max()
             .unwrap_or(0);
         let buttons_w = self.buttons.len() as i32 * (button_w + PAD) - PAD;
         let widest = (bounds.w - 4 * PAD).max(buttons_w);
-        let text_w = self.message.chars().count() as i32 * font.width;
+        let text_w = font.str_width(&self.message);
         let w = (text_w.max(buttons_w) + 4 * PAD)
             .min(widest + 2 * PAD)
             .max(buttons_w + 2 * PAD);
@@ -167,8 +167,7 @@ impl<T: Copy> Dialog<T> {
         canvas.frame(p, BLACK);
         let title_bar = Rect::new(p.x + 1, p.y + 1, p.w - 2, font.height + 2 * PAD - 1);
         canvas.fill(title_bar, CREAM);
-        let title_x =
-            title_bar.x + (title_bar.w - self.title.chars().count() as i32 * font.width) / 2;
+        let title_x = title_bar.x + (title_bar.w - font.str_width(&self.title)) / 2;
         font.draw_str(canvas, title_x, title_bar.y + PAD, &self.title, BLACK);
         let mut y = title_bar.bottom() + PAD + PAD / 2;
         for text in &g.lines {
@@ -181,7 +180,7 @@ impl<T: Copy> Dialog<T> {
             if i == self.highlighted {
                 canvas.frame(Rect::new(r.x - 2, r.y - 2, r.w + 4, r.h + 4), BLACK);
             }
-            let x = r.x + (r.w - label.chars().count() as i32 * font.width) / 2;
+            let x = r.x + (r.w - font.str_width(label)) / 2;
             font.draw_str(canvas, x, r.y + PAD, label, BLACK);
         }
     }

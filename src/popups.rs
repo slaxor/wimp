@@ -1,14 +1,55 @@
 //! The stack of open menus: a root menu plus cascading submenus built from
 //! a [`MenuSet`]. What entries do, and how they look (ticked, shaded,
 //! shortcut, help), the application answers through [`MenuHost`].
+//!
+//! ```
+//! use wimp::canvas::Rect;
+//! use wimp::command::Call;
+//! use wimp::font::Font;
+//! use wimp::input::Button;
+//! use wimp::menus::MenuSet;
+//! use wimp::popups::{MenuContext, MenuEvent, MenuHost, Popups};
+//!
+//! struct App;
+//!
+//! impl MenuHost for App {
+//!     fn known(&self, calls: &[Call]) -> bool {
+//!         calls.iter().all(|c| c.name != "PRINT")
+//!     }
+//!     fn ticked(&self, _calls: &[Call]) -> bool {
+//!         false
+//!     }
+//!     fn shortcut(&self, calls: &[Call]) -> Option<String> {
+//!         (calls == [Call::new("SAVE")]).then(|| "F3".into())
+//!     }
+//!     fn help(&self, _calls: &[Call]) -> Option<String> {
+//!         None
+//!     }
+//! }
+//!
+//! let menus = MenuSet::parse(".App \"App\"\n \"Save\" SAVE\n \"Print\" PRINT\n", &[])
+//!     .expect("valid menus");
+//! let font = Font::spleen();
+//! let ctx = MenuContext { menus: &menus, host: &App, font: &font, bounds: Rect::new(0, 0, 640, 480) };
+//! let mut popups = Popups::default();
+//! popups.open("App", 100, 100, &ctx);
+//! let menu = popups.shown().next().expect("open");
+//! assert_eq!(menu.menu.items[0].shortcut.as_deref(), Some("F3"));
+//! assert!(menu.menu.items[1].shaded, "PRINT is not known");
+//!
+//! let save = menu.items[0];
+//! let chosen = popups.press(save.x + 1, save.y + 1, Button::Select, &ctx);
+//! assert_eq!(chosen, MenuEvent::Run { calls: vec![Call::new("SAVE")], keep_open: false });
+//! assert!(!popups.is_open());
+//! ```
+
+use std::borrow::Cow;
 
 use crate::canvas::{Canvas, Rect};
-use crate::command::{self, Call};
+use crate::command::Call;
 use crate::font::Font;
 use crate::input::Button;
 use crate::menu::{Item, Menu, Open};
-use std::borrow::Cow;
-
 use crate::menus::{Entry, MenuDef, MenuSet, Submenu};
 
 /// The application side of the menus.
@@ -119,8 +160,8 @@ impl Popups {
         let Some(entry) = self.entry(ctx, level, item) else {
             return MenuEvent::None;
         };
-        match entry.command.as_deref().map(command::parse) {
-            Some(Ok(calls)) => {
+        match entry.command.clone() {
+            Some(calls) => {
                 let keep_open = button == Button::Adjust;
                 if !keep_open {
                     self.close();
@@ -179,16 +220,14 @@ impl Popups {
         let item = self.levels[level].open.highlight?;
         let entry = self.entry(ctx, level, item)?;
         let unavailable = || "Not available in this version".to_string();
-        Some(
-            match (entry.command.as_deref().map(command::parse), &entry.submenu) {
-                (Some(Ok(calls)), _) => ctx.host.help(&calls).unwrap_or_else(unavailable),
-                (_, Some(source)) => match lookup(ctx, source) {
-                    Some(def) => format!("Move right to open the {} menu", def.title),
-                    None => unavailable(),
-                },
-                _ => unavailable(),
+        Some(match (&entry.command, &entry.submenu) {
+            (Some(calls), _) => ctx.host.help(calls).unwrap_or_else(unavailable),
+            (_, Some(source)) => match lookup(ctx, source) {
+                Some(def) => format!("Move right to open the {} menu", def.title),
+                None => unavailable(),
             },
-        )
+            _ => unavailable(),
+        })
     }
 
     fn open_submenu(&mut self, level: usize, item: usize, ctx: &MenuContext) -> MenuEvent {
@@ -260,21 +299,19 @@ fn lookup<'c>(ctx: &MenuContext<'c>, source: &Submenu) -> Option<Cow<'c, MenuDef
 }
 
 fn item(ctx: &MenuContext, e: &Entry) -> Item {
-    let calls = e.command.as_deref().map(command::parse);
+    let calls = e.command.as_deref();
     let opens = e.submenu.as_ref().is_some_and(|s| lookup(ctx, s).is_some());
-    let shaded = match &calls {
-        Some(Ok(calls)) => !ctx.host.known(calls),
-        Some(Err(_)) => true,
+    let shaded = match calls {
+        Some(calls) => !ctx.host.known(calls),
         None => !opens,
     };
-    let ok_calls = calls.as_ref().and_then(|c| c.as_ref().ok());
     Item {
         label: e.label.clone(),
         submenu: opens,
         separator_after: e.separator_after,
-        ticked: ok_calls.is_some_and(|c| ctx.host.ticked(c)),
+        ticked: calls.is_some_and(|c| ctx.host.ticked(c)),
         shaded,
-        shortcut: ok_calls.and_then(|c| ctx.host.shortcut(c)),
+        shortcut: calls.and_then(|c| ctx.host.shortcut(c)),
     }
 }
 
@@ -325,7 +362,7 @@ mod tests {
                 title: "Recent".into(),
                 entries: vec![Entry {
                     label: "notes.txt".into(),
-                    command: Some("OPEN \"notes.txt\"".into()),
+                    command: Some(vec![Call::new("OPEN").with("notes.txt")]),
                     submenu: None,
                     separator_after: false,
                 }],
@@ -395,7 +432,7 @@ mod tests {
     }
 
     fn calls(src: &str) -> Vec<Call> {
-        command::parse(src).expect("valid command")
+        crate::command::parse(src).expect("valid command")
     }
 
     #[test]

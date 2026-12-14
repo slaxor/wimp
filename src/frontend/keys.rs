@@ -12,7 +12,7 @@ const MULTI_CLICK_TIME: Duration = Duration::from_millis(400);
 const MULTI_CLICK_SLOP: i32 = 4;
 
 /// The last mouse press, to count double and triple clicks.
-pub struct Click {
+pub(super) struct Click {
     at: Instant,
     window: WindowId,
     pos: (i32, i32),
@@ -22,7 +22,12 @@ pub struct Click {
 
 impl Click {
     /// Records a press, counting it as a repeat of `last` if close enough.
-    pub fn after(last: Option<&Click>, window: WindowId, pos: (i32, i32), button: Button) -> Click {
+    pub(super) fn after(
+        last: Option<&Click>,
+        window: WindowId,
+        pos: (i32, i32),
+        button: Button,
+    ) -> Click {
         let count = match last {
             Some(c) if c.follows(window, pos, button) => c.count % 3 + 1,
             _ => 1,
@@ -46,7 +51,7 @@ impl Click {
 }
 
 /// RISC OS meaning of a mouse button.
-pub fn map_button(button: MouseButton) -> Option<Button> {
+pub(super) fn map_button(button: MouseButton) -> Option<Button> {
     match button {
         MouseButton::Left => Some(Button::Select),
         MouseButton::Middle => Some(Button::Menu),
@@ -56,7 +61,7 @@ pub fn map_button(button: MouseButton) -> Option<Button> {
 }
 
 /// Lines to scroll for a wheel event.
-pub fn wheel_lines(delta: MouseScrollDelta) -> i32 {
+pub(super) fn wheel_lines(delta: MouseScrollDelta) -> i32 {
     match delta {
         MouseScrollDelta::LineDelta(_, y) => y.round() as i32,
         MouseScrollDelta::PixelDelta(p) => (p.y / 16.0).round() as i32,
@@ -65,7 +70,7 @@ pub fn wheel_lines(delta: MouseScrollDelta) -> i32 {
 
 /// Named keys and Ctrl combinations become strokes, anything else text.
 /// On macOS Cmd counts as Ctrl.
-pub fn map_key(event: &KeyEvent, mods: ModifiersState) -> Vec<Input> {
+pub(super) fn map_key(event: &KeyEvent, mods: ModifiersState) -> Vec<Input> {
     let cmd = cfg!(target_os = "macos") && mods.super_key();
     let (shift, ctrl) = (mods.shift_key(), mods.control_key() || cmd);
     let stroke = |key| vec![Input::Key(Stroke { key, shift, ctrl })];

@@ -4,21 +4,21 @@
 use std::io;
 
 /// Never exists; see the Unix version.
-pub struct Sway;
+pub(super) struct Sway;
 
 impl Sway {
     /// Always `None`.
-    pub fn from_env(_app: &str) -> Option<Sway> {
+    pub(super) fn from_env(_app: &str) -> Option<Sway> {
         None
     }
 
     /// Never called.
-    pub fn mark_focused(&self, _n: u64) -> io::Result<()> {
+    pub(super) fn mark_focused(&self, _n: u64) -> io::Result<()> {
         Ok(())
     }
 
     /// Never called.
-    pub fn focus(&self, _n: u64) -> io::Result<()> {
+    pub(super) fn focus(&self, _n: u64) -> io::Result<()> {
         Ok(())
     }
 }

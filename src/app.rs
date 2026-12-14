@@ -1,0 +1,171 @@
+//! The application side of windows. A [`View`] is what one window shows
+//! and how it answers input; the [`Action`] it returns tells the windows'
+//! owner what else to do: draw again, close, open another window.
+//! With the `winit` feature, [`crate::frontend::run`] is that owner.
+//!
+//! ```
+//! use wimp::app::{Action, View};
+//! use wimp::canvas::Canvas;
+//! use wimp::input::Input;
+//! use wimp::palette::WHITE;
+//!
+//! struct Hello;
+//!
+//! impl View for Hello {
+//!     fn handle(&mut self, input: Input) -> Action<Self> {
+//!         match input {
+//!             Input::CloseRequest => Action::Close,
+//!             Input::Resize { .. } => Action::Redraw,
+//!             _ => Action::None,
+//!         }
+//!     }
+//!
+//!     fn draw(&self, canvas: &mut Canvas) {
+//!         canvas.fill(canvas.bounds(), WHITE);
+//!     }
+//!
+//!     fn title(&self) -> String {
+//!         "Hello".into()
+//!     }
+//!
+//!     fn report(&mut self, _message: String) {}
+//! }
+//!
+//! assert_eq!(Hello.handle(Input::CloseRequest), Action::Close);
+//! ```
+
+use std::fmt;
+
+use crate::canvas::Canvas;
+use crate::input::Input;
+
+/// What happens after a view handled an input.
+pub enum Action<V> {
+    /// Nothing to show.
+    None,
+    /// This window needs drawing again.
+    Redraw,
+    /// Every window needs drawing again: something they share changed.
+    RedrawAll,
+    /// Close this window. The program ends with its last window.
+    Close,
+    /// Fill the screen with this window, or give it back its size.
+    ToggleSize,
+    /// Move the window with the pointer, as when dragging the title bar.
+    Move,
+    /// Resize the window with the pointer, as when dragging the resize icon.
+    ResizeDrag,
+    /// Send this window behind the others (the back icon).
+    Back,
+    /// Bring the next window to the front.
+    NextWindow,
+    /// Open another window showing this view.
+    Open(Box<V>),
+}
+
+impl<V> Action<V> {
+    /// The more significant of two actions: anything the windows must do
+    /// beats a redraw, which beats nothing. Handy when one input does
+    /// several things.
+    ///
+    /// ```
+    /// use wimp::app::Action;
+    ///
+    /// let cases: [(Action<()>, Action<()>, Action<()>); 3] = [
+    ///     (Action::None, Action::Redraw, Action::Redraw),
+    ///     (Action::Redraw, Action::Close, Action::Close),
+    ///     (Action::Close, Action::Redraw, Action::Close),
+    /// ];
+    /// for (first, then, both) in cases {
+    ///     assert_eq!(first.and(then), both);
+    /// }
+    /// ```
+    pub fn and(self, next: Action<V>) -> Action<V> {
+        match (self, next) {
+            (a, Action::None) => a,
+            (Action::None | Action::Redraw, b) => b,
+            (a, _) => a,
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Action::None => "None",
+            Action::Redraw => "Redraw",
+            Action::RedrawAll => "RedrawAll",
+            Action::Close => "Close",
+            Action::ToggleSize => "ToggleSize",
+            Action::Move => "Move",
+            Action::ResizeDrag => "ResizeDrag",
+            Action::Back => "Back",
+            Action::NextWindow => "NextWindow",
+            Action::Open(_) => "Open",
+        }
+    }
+}
+
+/// Actions are equal when they ask for the same thing; two `Open`s are
+/// equal whatever views they carry, which tests compare themselves.
+impl<V> PartialEq for Action<V> {
+    fn eq(&self, other: &Self) -> bool {
+        self.name() == other.name()
+    }
+}
+
+impl<V> Eq for Action<V> {}
+
+/// The variant's name, `Open(..)` for an `Open`.
+impl<V> fmt::Debug for Action<V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Action::Open(_) => write!(f, "Open(..)"),
+            other => write!(f, "{}", other.name()),
+        }
+    }
+}
+
+/// What one window shows and how it answers input.
+pub trait View: Sized {
+    /// Answers `input`. A window gets an [`Input::Resize`] with its size
+    /// before it is drawn for the first time.
+    fn handle(&mut self, input: Input) -> Action<Self>;
+
+    /// Paints the whole window.
+    fn draw(&self, canvas: &mut Canvas);
+
+    /// The window's title, asked after every redraw.
+    fn title(&self) -> String;
+
+    /// Shows `message`, a problem met carrying out one of this view's
+    /// actions, e.g. that there is no other window to bring forward.
+    fn report(&mut self, message: String);
+
+    /// The modifier keys changed. Nothing happens unless the view wants
+    /// to know, e.g. to constrain a drag while Shift is held.
+    fn modifiers(&mut self, _shift: bool, _ctrl: bool) -> Action<Self> {
+        Action::None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Nothing;
+
+    #[test]
+    fn actions_combine_by_significance() {
+        let cases: [(Action<Nothing>, Action<Nothing>, Action<Nothing>); 6] = [
+            (Action::None, Action::None, Action::None),
+            (Action::None, Action::Redraw, Action::Redraw),
+            (Action::Redraw, Action::None, Action::Redraw),
+            (Action::Redraw, Action::Close, Action::Close),
+            (Action::Close, Action::Redraw, Action::Close),
+            (Action::Move, Action::Open(Box::new(Nothing)), Action::Move),
+        ];
+        for (a, b, want) in cases {
+            let label = format!("{a:?} and {b:?}");
+            assert_eq!(a.and(b), want, "{label}");
+        }
+    }
+}

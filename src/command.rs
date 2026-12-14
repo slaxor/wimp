@@ -10,6 +10,24 @@ pub enum Arg {
     Str(String),
 }
 
+impl From<i64> for Arg {
+    fn from(n: i64) -> Arg {
+        Arg::Int(n)
+    }
+}
+
+impl From<&str> for Arg {
+    fn from(s: &str) -> Arg {
+        Arg::Str(s.into())
+    }
+}
+
+impl From<String> for Arg {
+    fn from(s: String) -> Arg {
+        Arg::Str(s)
+    }
+}
+
 /// One command invocation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
@@ -18,6 +36,30 @@ pub struct Call {
 }
 
 impl Call {
+    /// A call of `name` without an argument.
+    ///
+    /// ```
+    /// use wimp::command::Call;
+    ///
+    /// let call = Call::new("LAYERSHOW").with(3);
+    /// assert_eq!(call.to_string(), "LAYERSHOW 3");
+    /// assert_eq!(Call::new("FIND").with("needle").str(), Some("needle"));
+    /// ```
+    pub fn new(name: &str) -> Call {
+        Call {
+            name: name.into(),
+            arg: None,
+        }
+    }
+
+    /// The same call with `arg` as its argument.
+    pub fn with(self, arg: impl Into<Arg>) -> Call {
+        Call {
+            arg: Some(arg.into()),
+            ..self
+        }
+    }
+
     /// Integer argument, if there is one.
     pub fn int(&self) -> Option<i64> {
         match self.arg {

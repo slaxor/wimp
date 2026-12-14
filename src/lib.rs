@@ -6,6 +6,7 @@
 //! Files go through [`store`] and the clock through [`time`], which work
 //! natively and in the browser (`wasm32`) alike.
 
+pub mod app;
 pub mod canvas;
 pub mod clipboard;
 pub mod command;

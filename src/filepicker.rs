@@ -370,7 +370,7 @@ impl FilePicker {
         for (r, label) in [(g.cancel, "Cancel"), (g.ok, action)] {
             canvas.fill(r, GREY2);
             canvas.bevel(r, WHITE, BLACK);
-            let x = r.x + (r.w - font.width * label.len() as i32) / 2;
+            let x = r.x + (r.w - font.str_width(label)) / 2;
             font.draw_str(canvas, x, r.y + PAD, label, BLACK);
         }
     }

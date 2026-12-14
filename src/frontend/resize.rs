@@ -4,12 +4,12 @@
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 
 /// Smallest window, in logical pixels.
-pub const MIN_SIZE: (u32, u32) = (160, 120);
+pub(super) const MIN_SIZE: (u32, u32) = (160, 120);
 
 /// A resize drag that started with the pointer at `from` and the window
 /// at `size`.
 #[derive(Clone, Copy, Debug)]
-pub struct ResizeDrag {
+pub(super) struct ResizeDrag {
     pub from: PhysicalPosition<f64>,
     pub size: PhysicalSize<u32>,
 }
@@ -17,7 +17,7 @@ pub struct ResizeDrag {
 impl ResizeDrag {
     /// Window size with the pointer at `to`, no smaller than [`MIN_SIZE`]
     /// at `scale`.
-    pub fn size_at(&self, to: PhysicalPosition<f64>, scale: u32) -> PhysicalSize<u32> {
+    pub(super) fn size_at(&self, to: PhysicalPosition<f64>, scale: u32) -> PhysicalSize<u32> {
         let grow = |size: u32, delta: f64, min: u32| {
             let wanted = (f64::from(size) + delta).round().max(0.0) as u32;
             wanted.max(min * scale)

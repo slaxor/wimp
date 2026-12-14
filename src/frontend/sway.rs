@@ -11,14 +11,14 @@ const MAGIC: &[u8; 6] = b"i3-ipc";
 const RUN_COMMAND: u32 = 0;
 
 /// Connection details of the running sway.
-pub struct Sway {
+pub(super) struct Sway {
     socket: PathBuf,
     app: String,
 }
 
 impl Sway {
     /// The sway this process runs under, if any; `app` names the marks.
-    pub fn from_env(app: &str) -> Option<Sway> {
+    pub(super) fn from_env(app: &str) -> Option<Sway> {
         std::env::var_os("WAYLAND_DISPLAY")?;
         std::env::var_os("SWAYSOCK").map(|s| Sway {
             socket: PathBuf::from(s),
@@ -27,12 +27,12 @@ impl Sway {
     }
 
     /// Marks the focused window as this application's window `n`.
-    pub fn mark_focused(&self, n: u64) -> io::Result<()> {
+    pub(super) fn mark_focused(&self, n: u64) -> io::Result<()> {
         self.command(&format!("mark --add {}", self.mark(n)))
     }
 
     /// Focuses this application's window `n`, marked before.
-    pub fn focus(&self, n: u64) -> io::Result<()> {
+    pub(super) fn focus(&self, n: u64) -> io::Result<()> {
         self.command(&format!("[con_mark=\"{}\"] focus", self.mark(n)))
     }
 

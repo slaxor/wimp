@@ -37,41 +37,32 @@ pub struct Stroke {
     pub shift: bool,
 }
 
-const LABELS: [(Key, &str); 15] = [
-    (Key::Left, "Left"),
-    (Key::Right, "Right"),
-    (Key::Up, "Up"),
-    (Key::Down, "Down"),
-    (Key::Home, "Home"),
-    (Key::End, "End"),
-    (Key::PageUp, "PgUp"),
-    (Key::PageDown, "PgDn"),
-    (Key::Backspace, "BkSp"),
-    (Key::Delete, "Del"),
-    (Key::Insert, "Ins"),
-    (Key::Return, "Return"),
-    (Key::Tab, "Tab"),
-    (Key::Escape, "Esc"),
-    (Key::Space, "Space"),
+/// Keys with names: as written in keys files, and as shown in menus.
+const NAMED: [(Key, &str, &str); 15] = [
+    (Key::Left, "Left", "Left"),
+    (Key::Right, "Right", "Right"),
+    (Key::Up, "Up", "Up"),
+    (Key::Down, "Down", "Down"),
+    (Key::Home, "Home", "Home"),
+    (Key::End, "End", "End"),
+    (Key::PageUp, "PageUp", "PgUp"),
+    (Key::PageDown, "PageDown", "PgDn"),
+    (Key::Backspace, "Backspace", "BkSp"),
+    (Key::Delete, "Delete", "Del"),
+    (Key::Insert, "Insert", "Ins"),
+    (Key::Return, "Return", "Return"),
+    (Key::Tab, "Tab", "Tab"),
+    (Key::Escape, "Escape", "Esc"),
+    (Key::Space, "Space", "Space"),
 ];
 
-const NAMED: [(&str, Key); 15] = [
-    ("Left", Key::Left),
-    ("Right", Key::Right),
-    ("Up", Key::Up),
-    ("Down", Key::Down),
-    ("Home", Key::Home),
-    ("End", Key::End),
-    ("PageUp", Key::PageUp),
-    ("PageDown", Key::PageDown),
-    ("Backspace", Key::Backspace),
-    ("Delete", Key::Delete),
-    ("Insert", Key::Insert),
-    ("Return", Key::Return),
-    ("Tab", Key::Tab),
-    ("Escape", Key::Escape),
-    ("Space", Key::Space),
-];
+/// The keys-file name and menu label of a named key.
+fn names(key: Key) -> (&'static str, &'static str) {
+    NAMED
+        .iter()
+        .find(|(k, _, _)| *k == key)
+        .map_or(("?", "?"), |(_, name, label)| (name, label))
+}
 
 impl Stroke {
     /// `key` without modifiers.
@@ -89,11 +80,7 @@ impl Stroke {
         let key = match self.key {
             Key::F(n) => format!("F{n}"),
             Key::Char(c) => c.to_ascii_uppercase().to_string(),
-            named => LABELS
-                .iter()
-                .find(|(k, _)| *k == named)
-                .map_or("?", |(_, l)| *l)
-                .to_string(),
+            named => names(named).1.to_string(),
         };
         format!(
             "{}{}{key}",
@@ -123,7 +110,7 @@ impl Stroke {
 }
 
 fn parse_key(name: &str) -> Option<Key> {
-    if let Some((_, key)) = NAMED.iter().find(|(n, _)| *n == name) {
+    if let Some((key, _, _)) = NAMED.iter().find(|(_, n, _)| *n == name) {
         return Some(*key);
     }
     if let Some(n) = name.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()) {
@@ -149,13 +136,7 @@ impl fmt::Display for Stroke {
         match self.key {
             Key::F(n) => write!(f, "{prefix}F{n}"),
             Key::Char(c) => write!(f, "{prefix}{}", c.to_ascii_uppercase()),
-            named => {
-                let name = NAMED
-                    .iter()
-                    .find(|(_, k)| *k == named)
-                    .map_or("?", |(n, _)| *n);
-                write!(f, "{prefix}{name}")
-            }
+            named => write!(f, "{prefix}{}", names(named).0),
         }
     }
 }

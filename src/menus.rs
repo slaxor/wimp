@@ -14,6 +14,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use crate::command::{self, Call};
+
 /// Where an entry's submenu comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Submenu {
@@ -27,7 +29,9 @@ pub enum Submenu {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub label: String,
-    pub command: Option<String>,
+    /// What choosing it runs; parsed when the file is read.
+    pub command: Option<Vec<Call>>,
+    /// Where its submenu comes from.
     pub submenu: Option<Submenu>,
     pub separator_after: bool,
 }
@@ -188,7 +192,10 @@ fn parse_entry(line: &str) -> Result<Entry, String> {
         Some(at) => (&rest[..at], Some(parse_submenu(rest[at + 1..].trim())?)),
         None => (rest, None),
     };
-    let command = Some(command.trim().to_string()).filter(|c| !c.is_empty());
+    let command = match command.trim() {
+        "" => None,
+        src => Some(command::parse(src).map_err(|e| format!("{src}: {e}"))?),
+    };
     Ok(Entry {
         label,
         command,
@@ -298,7 +305,11 @@ mod tests {
         ];
         for (e, command, submenu, sep) in cases {
             assert_eq!(
-                (e.command.as_deref(), e.submenu, e.separator_after),
+                (
+                    e.command.as_deref().map(command::render).as_deref(),
+                    e.submenu,
+                    e.separator_after,
+                ),
                 (command, submenu, sep),
                 "{}",
                 e.label
@@ -325,6 +336,7 @@ mod tests {
             ("#endif\n", 1, "without #ifdef"),
             ("#ifdef A\n.M \"M\"\n", 2, "missing #endif"),
             (".M \"M\"\n\t\"X\" >\n", 2, "empty submenu"),
+            (".M \"M\"\n\t\"X\"\tFIND \"open\n", 2, "FIND \"open"),
         ];
         for (src, line, msg) in cases {
             let err = MenuSet::parse(src, &[]).expect_err("must be rejected");

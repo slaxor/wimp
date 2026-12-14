@@ -10,6 +10,7 @@ mod platform;
 mod resize;
 #[cfg_attr(not(unix), path = "sway_none.rs")]
 mod sway;
+mod windows;
 
 use std::cell::RefCell;
 use std::error::Error;
@@ -18,25 +19,51 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::{env, io};
 
-use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::error::EventLoopError;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
+use crate::app::View;
 use crate::canvas::Canvas;
 use crate::clipboard::Clipboard;
 use crate::palette::BLACK;
 use crate::store;
+use resize::MIN_SIZE;
+use windows::Windows;
 
-pub use keys::{Click, map_button, map_key, wheel_lines};
-pub use resize::{MIN_SIZE, ResizeDrag};
-pub use sway::Sway;
-
-/// Runs `app` until its last window closes and gives it back. In the
-/// browser the page keeps running it after this returns, without it.
-pub fn run<A: ApplicationHandler + 'static>(app: A) -> Result<Option<A>, EventLoopError> {
-    platform::run(app)
+/// Opens a window of `size` logical pixels for each of `views` and runs
+/// them until the last one closes. `app` names the program to the window
+/// manager (the Wayland app_id, X11's `WM_CLASS`) and in messages.
+///
+/// Natively this returns when the program ends: with the error that
+/// ended it early, if one did (a window that could not be created or
+/// drawn). In the browser it returns at once and the page runs the
+/// windows; such errors go to the console.
+///
+/// ```no_run
+/// # use wimp::app::{Action, View};
+/// # use wimp::canvas::Canvas;
+/// # use wimp::input::Input;
+/// # struct Hello;
+/// # impl View for Hello {
+/// #     fn handle(&mut self, _: Input) -> Action<Self> { Action::None }
+/// #     fn draw(&self, _: &mut Canvas) {}
+/// #     fn title(&self) -> String { String::new() }
+/// #     fn report(&mut self, _: String) {}
+/// # }
+/// fn main() -> Result<(), Box<dyn std::error::Error>> {
+///     wimp::frontend::run("hello", (640, 480), vec![Hello])
+/// }
+/// ```
+pub fn run<V: View + 'static>(
+    app: &str,
+    size: (u32, u32),
+    views: Vec<V>,
+) -> Result<(), Box<dyn Error>> {
+    match platform::run(Windows::new(app, size, views))? {
+        Some(windows) => windows.error.map_or(Ok(()), Err),
+        None => Ok(()),
+    }
 }
 
 /// Tells the user about a problem that has no window to show it: on
@@ -51,14 +78,14 @@ pub fn system_clipboard() -> Rc<RefCell<dyn Clipboard>> {
 }
 
 /// The pixel surface of a window.
-pub type Surface = softbuffer::Surface<Rc<Window>, Rc<Window>>;
+type Surface = softbuffer::Surface<Rc<Window>, Rc<Window>>;
 
 /// A window without decorations (the application draws RISC OS
 /// furniture itself) and its surface, `size` in logical pixels. `app`
 /// names the application to the window manager: the Wayland app_id and
 /// the X11 `WM_CLASS`, e.g. for sway's `for_window [app_id="zap"]`. In
 /// the browser the window is a canvas appended to the page.
-pub fn create_window(
+fn create_window(
     event_loop: &ActiveEventLoop,
     app: &str,
     title: &str,
@@ -76,7 +103,7 @@ pub fn create_window(
 }
 
 /// Lets `draw` paint the whole window at `scale` and shows the result.
-pub fn present(
+fn present(
     window: &Window,
     surface: &mut Surface,
     scale: u32,
@@ -100,7 +127,7 @@ pub fn present(
 }
 
 /// Pixel scale: `WIMP_SCALE` or the display's factor rounded.
-pub fn integer_scale(factor: f64) -> u32 {
+fn integer_scale(factor: f64) -> u32 {
     env::var("WIMP_SCALE")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -132,7 +159,7 @@ pub fn read_config(app: &str, name: &str, default: &str) -> io::Result<String> {
 
 /// The window that comes to the front when window `i` goes to the back:
 /// the most recently focused other one. `stamps` are focus times.
-pub fn window_below(stamps: &[u64], i: usize) -> Option<usize> {
+fn window_below(stamps: &[u64], i: usize) -> Option<usize> {
     (0..stamps.len())
         .filter(|&j| j != i)
         .max_by_key(|&j| stamps[j])

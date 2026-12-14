@@ -182,7 +182,9 @@ fn send(url: &str, request: &Request, headers: &[(&str, String)]) -> io::Result<
     } else {
         xhr.send_with_opt_u8_array(Some(request.body))
     };
-    sent.map_err(|_| io::Error::other("shared space not reachable"))?;
+    sent.map_err(|_| {
+        io::Error::other("no answer from the shared space: unreachable, or it refused the key")
+    })?;
     let text = xhr.response_text().map_err(js_error)?.unwrap_or_default();
     Ok(Response {
         status: xhr.status().map_err(js_error)?,

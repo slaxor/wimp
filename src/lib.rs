@@ -9,6 +9,8 @@
 pub mod canvas;
 pub mod clipboard;
 pub mod command;
+pub mod dialog;
+pub mod field;
 pub mod filepicker;
 pub mod filetype;
 pub mod font;

@@ -41,10 +41,18 @@ The settings, key included, stay in that browser. Requests are signed
 last wins. The bucket needs CORS for the page's origin:
 
 ```sh
+rule() {
+  printf '{"AllowedOrigins":["%s"],"AllowedMethods":["GET","PUT","HEAD","DELETE"],"AllowedHeaders":["authorization","x-amz-content-sha256","x-amz-date"]}' "$1"
+}
 aws s3api put-bucket-cors --endpoint-url https://objs.example.org --bucket shared \
-  --cors-configuration '{"CORSRules":[{"AllowedOrigins":["https://drawplus.example.org"],
-    "AllowedMethods":["GET","PUT","HEAD","DELETE"],"AllowedHeaders":["*"]}]}'
+  --cors-configuration "{\"CORSRules\":[$(rule https://drawplus.example.org),$(rule https://zap.example.org)]}"
 ```
+
+One rule per origin: Garage answers a preflight with all origins of the
+matching rule in one header, which browsers reject when there are
+several. The headers are named because `*` does not cover
+`Authorization`. Garage sends CORS headers only with successful
+answers, so a refused key shows in the browser as a CORS error.
 
 ## Build & test
 

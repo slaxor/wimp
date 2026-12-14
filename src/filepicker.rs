@@ -4,14 +4,15 @@
 //! Clicking an entry puts its name in the field (directories end in
 //! `/`), double-clicking or Return takes the field: a directory is
 //! entered, a file chosen. The field also takes paths, absolute, relative
-//! or with `~/`. Ctrl-U clears the field, Backspace in an empty field
-//! goes to the parent. Saving over an existing file needs a second OK. A
+//! or with `~/`, and is edited like any [`TextField`]; Backspace in an
+//! empty field goes to the parent. Saving over an existing file needs a second OK. A
 //! save picker with a filetype gives the chosen name that type's `,xxx`
 //! suffix.
 
 use std::path::{Path, PathBuf};
 
 use crate::canvas::{Canvas, Rect};
+use crate::field::TextField;
 use crate::filetype;
 use crate::font::Font;
 use crate::input::{Button, Input};
@@ -45,7 +46,7 @@ pub struct FilePicker {
     items: Vec<Item>,
     selected: Option<usize>,
     top: usize,
-    name: String,
+    name: TextField,
     note: Option<String>,
     overwrite: Option<PathBuf>,
     filetype: Option<u16>,
@@ -71,7 +72,7 @@ impl FilePicker {
             items: Vec::new(),
             selected: None,
             top: 0,
-            name: name.into(),
+            name: TextField::new(name),
             note: None,
             overwrite: None,
             filetype: None,
@@ -99,9 +100,8 @@ impl FilePicker {
     pub fn typed(mut self, filetype: u16, untitled: &str) -> FilePicker {
         self.filetype = Some(filetype);
         if self.name.is_empty() {
-            self.name = filetype::with(Path::new(untitled), filetype)
-                .display()
-                .to_string();
+            let named = filetype::with(Path::new(untitled), filetype);
+            self.name.set(&named.display().to_string());
         }
         self
     }
@@ -113,7 +113,7 @@ impl FilePicker {
 
     /// The text in the name field.
     pub fn name(&self) -> &str {
-        &self.name
+        self.name.text()
     }
 
     /// The directory shown.
@@ -148,21 +148,12 @@ impl FilePicker {
         let g = self.geometry(bounds, font);
         match input {
             Input::Char(c) if !c.is_control() => {
-                self.name.push(c);
+                self.name.insert(c);
                 self.overwrite = None;
                 PickEvent::Redraw
             }
-            Input::Key(Stroke {
-                key: Key::Char('u'),
-                ctrl: true,
-                ..
-            }) => {
-                self.name.clear();
-                self.overwrite = None;
-                PickEvent::Redraw
-            }
-            Input::Key(stroke) => self.key(stroke.key, &g),
-            Input::Press { x, y, button } => self.press(x, y, button, &g),
+            Input::Key(stroke) => self.key(stroke, &g),
+            Input::Press { x, y, button } => self.press(x, y, button, &g, font),
             Input::Repeat { x, y, count: 2 } if g.list.contains(x, y) => self.ok(),
             Input::Wheel(lines) => {
                 self.scroll(-(lines as isize) * 3, &g);
@@ -173,28 +164,27 @@ impl FilePicker {
         }
     }
 
-    fn key(&mut self, key: Key, g: &Geometry) -> PickEvent {
-        match key {
+    /// List keys move the selection, the rest edit the name field.
+    fn key(&mut self, stroke: Stroke, g: &Geometry) -> PickEvent {
+        match stroke.key {
             Key::Escape => return PickEvent::Cancelled,
             Key::Return => return self.ok(),
-            Key::Space => self.name.push(' '),
             Key::Backspace if self.name.is_empty() => self.up(),
-            Key::Backspace => {
-                self.name.pop();
-                self.overwrite = None;
-            }
             Key::Up => self.step(-1, g),
             Key::Down => self.step(1, g),
             Key::PageUp => self.step(-(g.rows as isize), g),
             Key::PageDown => self.step(g.rows as isize, g),
-            Key::Home => self.step(isize::MIN / 2, g),
-            Key::End => self.step(isize::MAX / 2, g),
+            _ if self.name.key(stroke) => self.overwrite = None,
             _ => return PickEvent::None,
         }
         PickEvent::Redraw
     }
 
-    fn press(&mut self, x: i32, y: i32, button: Button, g: &Geometry) -> PickEvent {
+    fn press(&mut self, x: i32, y: i32, button: Button, g: &Geometry, font: &Font) -> PickEvent {
+        if g.field.contains(x, y) {
+            self.name.click(x, g.field, font);
+            return PickEvent::Redraw;
+        }
         if g.ok.contains(x, y) {
             return self.ok();
         }
@@ -214,11 +204,12 @@ impl FilePicker {
     fn choose(&mut self, i: usize) {
         self.selected = Some(i);
         let item = &self.items[i];
-        self.name = if item.dir && item.name != PARENT {
+        let name = if item.dir && item.name != PARENT {
             format!("{}/", item.name)
         } else {
             item.name.clone()
         };
+        self.name.set(&name);
         self.overwrite = None;
     }
 
@@ -250,20 +241,20 @@ impl FilePicker {
 
     /// Takes the name field: enters a directory or chooses a file.
     fn ok(&mut self) -> PickEvent {
-        let name = self.name.trim().to_string();
+        let name = self.name.text().trim().to_string();
         if name.is_empty() {
             self.note = Some("Choose or type a name".into());
             return PickEvent::Redraw;
         }
         if name == PARENT {
             self.up();
-            self.name.clear();
+            self.name.set("");
             return PickEvent::Redraw;
         }
         let path = resolve(&self.dir, &name);
         if store::is_dir(&path) {
             self.enter(&path);
-            self.name.clear();
+            self.name.set("");
             return PickEvent::Redraw;
         }
         let path = match (self.mode, self.filetype) {
@@ -371,10 +362,7 @@ impl FilePicker {
                 false,
             );
         }
-        canvas.fill(g.field, WHITE);
-        canvas.bevel(g.field, GREY4, WHITE);
-        let end = text(canvas, font, g.field, &self.name, BLACK, true);
-        canvas.fill(Rect::new(end + 1, g.field.y + PAD, 2, font.height), RED);
+        self.name.draw(canvas, g.field, font, true);
         let action = match self.mode {
             PickMode::Open => "Open",
             PickMode::Save => "Save",
@@ -504,7 +492,7 @@ mod tests {
         let mut p = FilePicker::new(PickMode::Open, &t.0, "");
         key(&mut p, Key::Down);
         key(&mut p, Key::Down);
-        assert_eq!(p.name, "sub/");
+        assert_eq!(p.name(), "sub/");
         key(&mut p, Key::Return);
         assert_eq!(p.dir(), t.0.join("sub"));
         key(&mut p, Key::Down);
@@ -542,7 +530,7 @@ mod tests {
     fn saving_over_a_file_needs_a_second_ok() {
         let t = Tree::new("save");
         let mut p = FilePicker::save(Some(&t.0.join("b.txt")));
-        assert_eq!(p.name, "b.txt");
+        assert_eq!(p.name(), "b.txt");
         assert_eq!(key(&mut p, Key::Return), PickEvent::Redraw);
         assert_eq!(
             key(&mut p, Key::Return),
@@ -559,7 +547,7 @@ mod tests {
     fn typed_saves_get_the_filetype_suffix() {
         let t = Tree::new("filetype");
         let mut p = FilePicker::save(None).typed(0xAFF, "DrawFile");
-        assert_eq!(p.name, "DrawFile,aff");
+        assert_eq!(p.name(), "DrawFile,aff");
         send(
             &mut p,
             Input::Key(Stroke {
@@ -568,7 +556,7 @@ mod tests {
                 shift: false,
             }),
         );
-        assert_eq!(p.name, "", "Ctrl-U clears the field");
+        assert_eq!(p.name(), "", "Ctrl-U clears the field");
         let cases = [
             ("pic", t.0.join("pic,aff")),
             ("pic,aff", t.0.join("pic,aff")),
@@ -596,7 +584,7 @@ mod tests {
                 button: Button::Select,
             },
         );
-        assert_eq!(p.name, "A.txt");
+        assert_eq!(p.name(), "A.txt");
         let double = send(&mut p, Input::Repeat { x, y, count: 2 });
         assert_eq!(double, PickEvent::Chosen(t.0.join("A.txt")));
         let (cx, cy) = (g.cancel.x + 2, g.cancel.y + 2);
@@ -610,6 +598,26 @@ mod tests {
         );
         assert_eq!(cancel, PickEvent::Cancelled);
         assert_eq!(key(&mut p, Key::Escape), PickEvent::Cancelled);
+    }
+
+    #[test]
+    fn the_name_is_edited_in_the_middle() {
+        let t = Tree::new("edit");
+        let mut p = FilePicker::new(PickMode::Save, &t.0, "drwing,aff");
+        for k in [Key::Home, Key::Right, Key::Right] {
+            key(&mut p, k);
+        }
+        typed(&mut p, "a");
+        assert_eq!(p.name(), "drawing,aff");
+        let field = p.geometry(BOUNDS, &Font::spleen()).field;
+        let press = Input::Press {
+            x: field.x + 4,
+            y: field.y + field.h / 2,
+            button: Button::Select,
+        };
+        assert_eq!(send(&mut p, press), PickEvent::Redraw);
+        key(&mut p, Key::Delete);
+        assert_eq!(p.name(), "rawing,aff", "the click put the caret first");
     }
 
     #[test]

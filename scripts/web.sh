@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# Builds the browser version of a wimp application into target/web: the
+# wasm-bindgen output and the page that starts it. Installs the
+# wasm-bindgen that matches Cargo.lock into target/tools when it is
+# missing.
+#
+#   web.sh <package> <binary>
+#   web.sh --example <example>
+set -euo pipefail
+
+readonly out=target/web
+readonly tools=target/tools
+readonly bindgen="${tools}/bin/wasm-bindgen"
+
+usage() {
+  sed -n 's/^#   //p' "${BASH_SOURCE[0]}" >&2
+  exit 2
+}
+
+bindgen_version() {
+  awk -F'"' '/^name = "wasm-bindgen"$/ { getline; print $2; exit }' Cargo.lock
+}
+
+ensure_bindgen() {
+  local version="$1"
+  if [[ -x "${bindgen}" && "$("${bindgen}" --version)" == "wasm-bindgen ${version}" ]]; then
+    return
+  fi
+  cargo install --quiet --locked --root "${tools}" --version "${version}" wasm-bindgen-cli
+}
+
+# Writes the page that starts <binary>.js into <dir>: no inline script
+# or style, so a server can forbid both (Content-Security-Policy).
+page() {
+  local binary="$1" dir="$2"
+  cat > "${dir}/index.html" <<EOF
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>${binary}</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="start.js"></script>
+</head>
+<body></body>
+</html>
+EOF
+  cat > "${dir}/start.js" <<EOF
+import init from "./${binary}.js";
+init();
+EOF
+  cat > "${dir}/style.css" <<EOF
+body { margin: 0; padding: 8px; background: #777; font: 14px sans-serif; }
+#wimp-uploads { margin-bottom: 8px; color: #fff; }
+#wimp-uploads span { margin-left: 1em; }
+canvas { display: block; margin-bottom: 8px; outline: none; }
+EOF
+}
+
+main() {
+  [[ $# -eq 2 ]] || usage
+  local binary="$2" version wasm=target/wasm32-unknown-unknown/release
+  local build=(--package "$1")
+  if [[ "$1" == "--example" ]]; then
+    build=(--example "${binary}" --all-features)
+    wasm="${wasm}/examples"
+  fi
+  version="$(bindgen_version)"
+  [[ -n "${version}" ]] || { echo "${0##*/}: no wasm-bindgen in Cargo.lock" >&2; exit 1; }
+  ensure_bindgen "${version}"
+  CARGO_PROFILE_RELEASE_STRIP=false cargo build --release --locked \
+    --target wasm32-unknown-unknown "${build[@]}"
+  rm -rf "${out}"
+  "${bindgen}" --target web --no-typescript --out-dir "${out}" "${wasm}/${binary}.wasm"
+  page "${binary}" "${out}"
+  echo "${out}: try it with python3 -m http.server --directory ${out}"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

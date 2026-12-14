@@ -4,6 +4,15 @@ test:
 doc:
     cargo doc --all-features --no-deps --open
 
+# The tour of the toolkit, in a window.
+demo:
+    cargo run --example demo --features winit
+
+# The tour in the browser, served on http://localhost:8000.
+demo-web:
+    scripts/web.sh --example demo
+    python3 -m http.server --directory target/web
+
 fmt:
     cargo fmt --all
 

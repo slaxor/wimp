@@ -1,24 +1,42 @@
 # wimp
 
 A RISC OS look-and-feel toolkit for small Rust applications, shared by
-[zap](https://github.com/slaxor/zap) and
-[drawplus](https://github.com/slaxor/drawplus).
+[zap](https://github.com/slaxor/zap),
+[drawplus](https://github.com/slaxor/drawplus) and stich. Applications
+draw everything in software into a `0x00RRGGBB` buffer; wimp provides
+the window furniture, menus, dialogue boxes, a file picker and, with
+the `winit` feature, the windows themselves, natively and in the
+browser.
 
-- `canvas`, `palette`, `font` — software rendering into a `0x00RRGGBB`
-  buffer, Wimp palette, Spleen bitmap fonts (BSD-2, see
-  [assets/LICENSE.spleen](./assets/LICENSE.spleen))
-- `furniture` — window back/close/title/toggle, scroll bars, resize icon
-- `menus`, `menu`, `popups` — Zap-style `Menus` source files, menu
-  drawing, the stack of cascading menus
-- `command`, `keymap` — `NAME "arg":NAME` command strings, `Keys` files
-- `input` — Select/Menu/Adjust and keyboard input
-- `frontend` (feature `winit`) — the event loop, windows, presenting,
-  input translation, sway focus, resize drags, config files, clipboard
-- `store`, `time` — files and clock, natively and in the browser
+![The demo: furniture, a text field, the Wimp palette, menus with
+shortcuts, help in the status line](assets/demo.png)
 
 ```toml
 wimp = { git = "https://github.com/slaxor/wimp", features = ["winit"] }
 ```
+
+## Getting started
+
+```sh
+just demo       # examples/demo.rs: every part of wimp in one window
+just demo-web   # the same in the browser, on http://localhost:8000
+just doc        # the API documentation, with a guide and examples
+```
+
+`examples/demo.rs` is the place to start reading: a complete
+application in about 700 lines. The guide on the crate's front page
+(`just doc`) explains the pieces and how they fit together; every
+module starts with an example that runs as a test.
+
+| Module | What it is |
+|---|---|
+| `canvas`, `palette`, `font` | Drawing: rectangles, bevels, the Wimp colours, Spleen bitmap text (BSD-2, see [assets/LICENSE.spleen](./assets/LICENSE.spleen)) |
+| `furniture` | Back, close and toggle icons, title bar, scroll bars, resize icon |
+| `app`, `frontend` (feature `winit`) | A `View` per window and the event loop that runs them |
+| `input`, `keymap`, `command` | Mouse and keys; `Keys` files binding keys to `NAME "arg":NAME` commands |
+| `menus`, `popups`, `menu` | Zap-style `Menus` files, cascading menus on the Menu button |
+| `dialog`, `field`, `filepicker` | A box with buttons, a text field with a caret, Open and Save |
+| `store`, `filetype`, `clipboard`, `time` | Files, `,xxx` filetypes, clipboard and clock, natively and in the browser |
 
 ## In the browser
 
@@ -26,7 +44,8 @@ Built for `wasm32-unknown-unknown`, windows are canvases on the page and
 `store` keeps files in the browser's local storage (a few MB), under
 `/home`. An upload field above the windows, or dropping files on the
 page, puts files there; `store::download` hands a saved file out as a
-download. Applications build their page with `scripts/web.sh` and
+download. Applications build their page with `scripts/web.sh` (a copy
+of wimp's, which also builds examples) and
 publish it as an nginx image with the reusable `image.yml` workflow
 (`image/`: unprivileged, port 8080, a Content Security Policy that
 allows the page's own code and, through `CONNECT_SRC`, the shared

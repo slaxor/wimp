@@ -115,6 +115,9 @@ jobs:
           - { os: macos-latest, target: aarch64-apple-darwin }
           - { os: macos-latest, target: x86_64-apple-darwin }
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    # GitHub's macOS runners are often too busy to take a job; a release
+    # then goes out without the macOS app rather than not at all.
+    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     runs-on: ${{ matrix.os }}
     env:
       TARGET: ${{ matrix.target }}
@@ -248,6 +251,7 @@ jobs:
 
   macos:
     needs: build
+    continue-on-error: true
     runs-on: macos-latest
     env:
       DESCRIPTION: ${{ inputs.description }}

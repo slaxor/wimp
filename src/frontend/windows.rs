@@ -26,10 +26,32 @@ struct Win<V> {
     title: String,
     view: V,
     scale: u32,
+    /// The size the view was last told, in logical pixels.
+    size: (i32, i32),
     cursor: (i32, i32),
     pointer: PhysicalPosition<f64>,
     resizing: Option<ResizeDrag>,
     focused_at: u64,
+}
+
+impl<V: View> Win<V> {
+    /// Tells the view the window's size in logical pixels, if that
+    /// changed since it was last told.
+    fn fit(&mut self) -> Action<V> {
+        let size = self.window.inner_size();
+        let logical = (
+            (size.width / self.scale) as i32,
+            (size.height / self.scale) as i32,
+        );
+        if logical == self.size {
+            return Action::None;
+        }
+        self.size = logical;
+        self.view.handle(Input::Resize {
+            w: logical.0,
+            h: logical.1,
+        })
+    }
 }
 
 /// The event loop's handler: the windows and what they share.
@@ -146,29 +168,26 @@ impl<V: View> Windows<V> {
         }
     }
 
-    fn open(&mut self, event_loop: &ActiveEventLoop, mut view: V) {
+    fn open(&mut self, event_loop: &ActiveEventLoop, view: V) {
         let title = view.title();
         match create_window(event_loop, &self.app, &title, self.size) {
             Ok((window, surface)) => {
-                let scale = integer_scale(window.scale_factor());
-                let size = window.inner_size();
-                view.handle(Input::Resize {
-                    w: (size.width / scale) as i32,
-                    h: (size.height / scale) as i32,
-                });
                 self.opened += 1;
-                self.wins.push(Win {
+                let mut win = Win {
                     number: self.opened,
+                    scale: integer_scale(window.scale_factor()),
                     window,
                     surface,
                     title,
                     view,
-                    scale,
+                    size: (0, 0),
                     cursor: (0, 0),
                     pointer: PhysicalPosition::default(),
                     resizing: None,
                     focused_at: 0,
-                });
+                };
+                win.fit();
+                self.wins.push(win);
             }
             Err(e) => self.fail(event_loop, e),
         }
@@ -189,8 +208,12 @@ impl<V: View> Windows<V> {
         }
     }
 
+    /// Draws window `i`. The system may ask for drawing before it reports
+    /// a new size, so the view learns the size first: a view laid out
+    /// for the old size draws past the buffer.
     fn redraw(&mut self, event_loop: &ActiveEventLoop, i: usize) {
         let win = &mut self.wins[i];
+        let action = win.fit();
         let view = &win.view;
         if let Err(e) = present(&win.window, &mut win.surface, win.scale, |canvas| {
             view.draw(canvas);
@@ -201,6 +224,9 @@ impl<V: View> Windows<V> {
         if title != win.title {
             win.window.set_title(&title);
             win.title = title;
+        }
+        if action != Action::Redraw {
+            self.apply(event_loop, i, action);
         }
     }
 
@@ -246,12 +272,13 @@ impl<V: View> ApplicationHandler for Windows<V> {
             WindowEvent::RedrawRequested => return self.redraw(event_loop, i),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 win.scale = integer_scale(scale_factor);
-                return;
+                let action = win.fit();
+                return self.apply(event_loop, i, action);
             }
-            WindowEvent::Resized(size) => Input::Resize {
-                w: (size.width / win.scale) as i32,
-                h: (size.height / win.scale) as i32,
-            },
+            WindowEvent::Resized(_) => {
+                let action = win.fit();
+                return self.apply(event_loop, i, action);
+            }
             WindowEvent::ModifiersChanged(m) => {
                 self.mods = m.state();
                 let (shift, ctrl) = (self.mods.shift_key(), self.mods.control_key());

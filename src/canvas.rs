@@ -68,6 +68,11 @@ impl Rect {
         Self::new(self.x + d, self.y + d, self.w - 2 * d, self.h - 2 * d)
     }
 
+    /// Whether the rectangle covers no pixel.
+    pub const fn is_empty(&self) -> bool {
+        self.w <= 0 || self.h <= 0
+    }
+
     /// Overlapping part of both rectangles, empty if they don't meet.
     pub fn intersect(&self, other: &Rect) -> Self {
         let x = self.x.max(other.x);
@@ -131,6 +136,9 @@ impl<'a> Canvas<'a> {
         }
         let h = src.len() as i32 / w;
         let r = Rect::new(x, y, w, h).intersect(&Rect::new(0, 0, self.w, self.h));
+        if r.is_empty() {
+            return;
+        }
         for row in r.y..r.bottom() {
             let from = ((row - y) * w + r.x - x) as usize;
             let to = (row * self.w + r.x) as usize;
@@ -143,6 +151,9 @@ impl<'a> Canvas<'a> {
         let s = self.scale;
         let device = Rect::new(r.x * s, r.y * s, r.w * s, r.h * s);
         let r = device.intersect(&Rect::new(0, 0, self.w, self.h));
+        if r.is_empty() {
+            return;
+        }
         for y in r.y..r.bottom() {
             let row = (y * self.w) as usize;
             self.px[row + r.x as usize..row + r.right() as usize].fill(c);
@@ -219,6 +230,23 @@ mod tests {
         ];
         for ((x, y), want) in cases {
             assert_eq!(r.contains(x, y), want, "({x},{y})");
+        }
+    }
+
+    #[test]
+    fn drawing_beside_the_canvas_changes_nothing() {
+        let outside = [
+            Rect::new(5, 3, 2, 1),
+            Rect::new(4, 0, 3, 4),
+            Rect::new(0, 4, 4, 2),
+            Rect::new(-3, 3, 2, 1),
+        ];
+        for r in outside {
+            let mut px = vec![0u32; 4 * 4];
+            Canvas::new(&mut px, 4, 4).fill(r, 1);
+            assert_eq!(px, [0; 16], "fill {r:?}");
+            Canvas::new(&mut px, 4, 4).blit_device(r.x, r.y, 2, &[1; 4]);
+            assert_eq!(px, [0; 16], "blit at {r:?}");
         }
     }
 

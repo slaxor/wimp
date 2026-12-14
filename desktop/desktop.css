@@ -1,0 +1,21 @@
+body { margin: 0; padding: 8px 8px 84px; min-height: 100vh; box-sizing: border-box;
+  background: #777; font: 14px sans-serif; }
+#wimp-uploads { margin-bottom: 8px; color: #fff; }
+#wimp-uploads span { margin-left: 1em; }
+canvas { outline: none; }
+#wimp-crashed { margin: 0 0 8px; padding: 8px; background: #d00; color: #fff; }
+.wimp-crash { margin: 8px 0; padding: 4px 8px; background: #ddd; color: #000; }
+.wimp-crash pre { max-height: 20em; overflow: auto; padding: 4px; background: #fff; }
+.wimp-crash input { width: 40em; margin-right: 8px; }
+
+#iconbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2147483647;
+  display: flex; justify-content: flex-end; gap: 8px; height: 76px; padding: 0 16px;
+  background: #ddd; border-top: 2px solid #fff; box-shadow: 0 -1px 0 #333; }
+#iconbar .icon { display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 4px; min-width: 64px; border: 0; background: none;
+  font: 14px sans-serif; color: #000; cursor: pointer; }
+#iconbar .sprite { display: flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; background: #fff; color: #004499; font: bold 22px serif;
+  border: 2px solid; border-color: #fff #333 #333 #fff; }
+#iconbar .icon:hover .sprite { background: #eeeeb8; }
+#iconbar .icon.starting .sprite { color: #999; }

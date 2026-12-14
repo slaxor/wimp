@@ -14,7 +14,9 @@ use winit::window::{Fullscreen, ResizeDirection, Window, WindowId};
 use super::keys::{Click, map_button, map_key, wheel_lines};
 use super::resize::ResizeDrag;
 use super::sway::Sway;
-use super::{Surface, create_window, integer_scale, present, report, window_below};
+use super::{
+    Launch, Surface, create_window, integer_scale, platform, present, report, window_below,
+};
 use crate::app::{Action, View};
 use crate::input::{Button, Input};
 
@@ -31,6 +33,8 @@ struct Win<V> {
     cursor: (i32, i32),
     pointer: PhysicalPosition<f64>,
     resizing: Option<ResizeDrag>,
+    /// Where the pointer was in the window when a move by hand started.
+    moving: Option<PhysicalPosition<f64>>,
     focused_at: u64,
 }
 
@@ -67,6 +71,9 @@ pub(super) struct Windows<V> {
     sway: Option<Sway>,
     mods: ModifiersState,
     last_click: Option<Click>,
+    /// The view of the last window closed, where the application runs on
+    /// without windows: it makes the next one on a [`Launch`].
+    idle: Option<V>,
     /// What ended the program early, if anything did.
     pub(super) error: Option<Box<dyn Error>>,
 }
@@ -83,6 +90,7 @@ impl<V: View> Windows<V> {
             sway: Sway::from_env(app),
             mods: ModifiersState::empty(),
             last_click: None,
+            idle: None,
             error: None,
         }
     }
@@ -106,9 +114,14 @@ impl<V: View> Windows<V> {
                 Ok(())
             }
             Action::Close => {
-                self.wins.remove(i);
+                let closed = self.wins.remove(i);
+                platform::remove(&closed.window);
                 if self.wins.is_empty() {
-                    event_loop.exit();
+                    if platform::RUNS_WITHOUT_WINDOWS {
+                        self.idle = Some(closed.view);
+                    } else {
+                        event_loop.exit();
+                    }
                 }
                 Ok(())
             }
@@ -117,16 +130,21 @@ impl<V: View> Windows<V> {
                 window.set_fullscreen(full.then_some(Fullscreen::Borderless(None)));
                 Ok(())
             }
-            Action::Move => window.drag_window().map_err(Into::into),
+            Action::Move => {
+                self.move_drag(i);
+                Ok(())
+            }
             Action::ResizeDrag => {
                 self.resize_drag(i);
                 Ok(())
             }
             Action::Back => {
                 self.wins[i].focused_at = 0;
+                let lowered = platform::lower(&window);
                 let stamps: Vec<u64> = self.wins.iter().map(|w| w.focused_at).collect();
                 match window_below(&stamps, i) {
                     Some(j) => self.focus(j),
+                    None if lowered => Ok(()),
                     None => Err(format!("No other {} window to bring forward", self.app).into()),
                 }
             }
@@ -141,6 +159,15 @@ impl<V: View> Windows<V> {
         {
             win.view.report(e.to_string());
             win.window.request_redraw();
+        }
+    }
+
+    /// Moves by the window manager if it can, else by following the
+    /// pointer (in the browser).
+    fn move_drag(&mut self, i: usize) {
+        let win = &mut self.wins[i];
+        if win.window.drag_window().is_err() {
+            win.moving = Some(win.pointer);
         }
     }
 
@@ -187,8 +214,10 @@ impl<V: View> Windows<V> {
                     cursor: (0, 0),
                     pointer: PhysicalPosition::default(),
                     resizing: None,
+                    moving: None,
                     focused_at: 0,
                 };
+                platform::place(&win.window);
                 win.fit();
                 self.wins.push(win);
             }
@@ -199,6 +228,7 @@ impl<V: View> Windows<V> {
     /// A press, followed by a [`Input::Repeat`] when it continues a
     /// double or triple click.
     fn press(&mut self, event_loop: &ActiveEventLoop, i: usize, button: Button) {
+        platform::raise(&self.wins[i].window);
         let (id, (x, y)) = (self.wins[i].window.id(), self.wins[i].cursor);
         let click = Click::after(self.last_click.as_ref(), id, (x, y), button);
         let count = click.count;
@@ -258,10 +288,24 @@ impl<V: View> Windows<V> {
     }
 }
 
-impl<V: View> ApplicationHandler for Windows<V> {
+impl<V: View> ApplicationHandler<Launch> for Windows<V> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         for view in std::mem::take(&mut self.pending) {
             self.open(event_loop, view);
+        }
+    }
+
+    /// A new window from the view that was used last, or from the last
+    /// one closed.
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, _: Launch) {
+        let last = self.wins.iter_mut().max_by_key(|w| w.focused_at);
+        let new = match last {
+            Some(win) => win.view.new_window(),
+            None => self.idle.as_mut().and_then(View::new_window),
+        };
+        match new {
+            Some(view) => self.open(event_loop, view),
+            None => report(&format!("{} opens no new windows", self.app)),
         }
     }
 
@@ -290,6 +334,13 @@ impl<V: View> ApplicationHandler for Windows<V> {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 win.pointer = position;
+                if let (Some(from), Ok(at)) = (win.moving, win.window.outer_position()) {
+                    let to = PhysicalPosition::new(
+                        f64::from(at.x) + position.x - from.x,
+                        f64::from(at.y) + position.y - from.y,
+                    );
+                    win.window.set_outer_position(to);
+                }
                 if let Some(drag) = win.resizing {
                     let _ = win
                         .window
@@ -310,6 +361,7 @@ impl<V: View> ApplicationHandler for Windows<V> {
                     return self.press(event_loop, i, button);
                 }
                 win.resizing = None;
+                win.moving = None;
                 Input::Release { button }
             }
             WindowEvent::MouseWheel { delta, .. } => Input::Wheel(wheel_lines(delta)),

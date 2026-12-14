@@ -7,17 +7,39 @@ use std::rc::Rc;
 use winit::application::ApplicationHandler;
 use winit::error::EventLoopError;
 use winit::event_loop::EventLoop;
-use winit::window::WindowAttributes;
+use winit::window::{Window, WindowAttributes};
 
+use super::Launch;
 use crate::clipboard::{Clipboard, Memory};
 
-pub fn run<A: ApplicationHandler + 'static>(mut app: A) -> Result<Option<A>, EventLoopError> {
-    EventLoop::new()?.run_app(&mut app)?;
+/// Whether the application runs on after its last window closed.
+pub const RUNS_WITHOUT_WINDOWS: bool = false;
+
+pub fn run<A: ApplicationHandler<Launch> + 'static>(
+    _app_name: &str,
+    mut app: A,
+) -> Result<Option<A>, EventLoopError> {
+    EventLoop::with_user_event().build()?.run_app(&mut app)?;
     Ok(Some(app))
 }
 
 pub fn report(message: &str) {
     eprintln!("{message}");
+}
+
+/// Where a new window goes: the window manager decides.
+pub fn place(_window: &Window) {}
+
+/// Takes a closed window off the screen: dropping it does.
+pub fn remove(_window: &Window) {}
+
+/// Puts a window on top: the window manager does, on focus.
+pub fn raise(_window: &Window) {}
+
+/// Puts a window behind the others; `false`, as only the window manager
+/// can, by focusing another one.
+pub fn lower(_window: &Window) -> bool {
+    false
 }
 
 #[cfg(all(

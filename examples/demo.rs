@@ -666,6 +666,10 @@ impl View for Demo {
     fn report(&mut self, message: String) {
         self.message = Some(message);
     }
+
+    fn new_window(&mut self) -> Option<Demo> {
+        Some(Demo::new(Rc::clone(&self.kit)))
+    }
 }
 
 /// How the menus look for this window: ticks, shortcuts, help and the

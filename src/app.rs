@@ -145,6 +145,13 @@ pub trait View: Sized {
     fn modifiers(&mut self, _shift: bool, _ctrl: bool) -> Action<Self> {
         Action::None
     }
+
+    /// A new, empty window of the same application, for a launcher: the
+    /// desktop's icon bar asks for one when the application already
+    /// runs. None unless the view makes one.
+    fn new_window(&mut self) -> Option<Self> {
+        None
+    }
 }
 
 #[cfg(test)]

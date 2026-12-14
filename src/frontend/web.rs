@@ -1,9 +1,12 @@
-//! The frontend in the browser: windows are canvases appended to the
-//! page, messages go to the console, the clipboard is private (reading
-//! the browser's needs asynchronous permission prompts). Above the
-//! windows an upload field and the page as drop target bring files into
-//! the home directory of [`crate::store`], and a form sets up its shared
-//! space.
+//! The frontend in the browser: windows are canvases on the page, placed
+//! and stacked here, since there is no window manager; messages go to
+//! the console; the clipboard lives in local storage, so all applications
+//! of the site share it (reading the browser's needs asynchronous
+//! permission prompts). Above the windows an upload field and the page as
+//! drop target bring files into the home directory of [`crate::store`],
+//! and a form sets up its shared space. On a desktop page several
+//! applications share the page: the first adds the bar, a `wimp-launch`
+//! event asks one for a new window.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -13,17 +16,31 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
-    Document, DragEvent, Event, File, FileList, FileReader, HtmlButtonElement, HtmlElement,
-    HtmlInputElement,
+    CustomEvent, Document, DragEvent, Event, File, FileList, FileReader, HtmlButtonElement,
+    HtmlElement, HtmlInputElement,
 };
 use winit::application::ApplicationHandler;
+use winit::dpi::LogicalPosition;
 use winit::error::EventLoopError;
-use winit::event_loop::EventLoop;
-use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
-use winit::window::WindowAttributes;
+use winit::event_loop::{EventLoop, EventLoopProxy};
+use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys, WindowExtWebSys};
+use winit::window::{Window, WindowAttributes};
 
-use crate::clipboard::{Clipboard, Memory};
+use super::Launch;
+use crate::clipboard::Clipboard;
 use crate::store::{self, Shared};
+
+/// What a desktop page sends to open a window (see `listen_for_launch`).
+const LAUNCH_EVENT: &str = "wimp-launch";
+/// The bar's id: one bar per page, however many applications run there.
+const BAR: &str = "wimp-uploads";
+/// Where the clipboard lives in local storage.
+const CLIPBOARD: &str = "wimp:clipboard";
+/// Space around the first window, in CSS pixels.
+const MARGIN: f64 = 8.0;
+/// New windows step down and right by this much, for this many windows.
+const CASCADE_STEP: f64 = 24.0;
+const CASCADE: usize = 10;
 
 /// The fields of the shared space form: name and placeholder.
 const SHARED_FIELDS: [(&str, &str); 5] = [
@@ -34,15 +51,40 @@ const SHARED_FIELDS: [(&str, &str); 5] = [
     ("secret_key", "secret key"),
 ];
 
-pub fn run<A: ApplicationHandler + 'static>(app: A) -> Result<Option<A>, EventLoopError> {
+/// Whether the application runs on after its last window closed: on a
+/// desktop page its icon can open a new one.
+pub const RUNS_WITHOUT_WINDOWS: bool = true;
+
+pub fn run<A: ApplicationHandler<Launch> + 'static>(
+    app_name: &str,
+    app: A,
+) -> Result<Option<A>, EventLoopError> {
     if !crate::crash::installed() {
         std::panic::set_hook(Box::new(|info| report(&info.to_string())));
     }
     if let Err(e) = add_bar() {
         report(&format!("page: {e:?}"));
     }
-    EventLoop::new()?.spawn_app(app);
+    let event_loop = EventLoop::with_user_event().build()?;
+    if let Err(e) = listen_for_launch(app_name, event_loop.create_proxy()) {
+        report(&format!("page: {e:?}"));
+    }
+    event_loop.spawn_app(app);
     Ok(None)
+}
+
+/// A desktop page asks a running application for a new window with a
+/// `wimp-launch` event on the document, naming the application.
+fn listen_for_launch(app_name: &str, proxy: EventLoopProxy<Launch>) -> Result<(), JsValue> {
+    let document = document().ok_or("no document")?;
+    let name = app_name.to_owned();
+    listen(&document, LAUNCH_EVENT, move |event: CustomEvent| {
+        if event.detail().as_string().as_deref() == Some(name.as_str())
+            && proxy.send_event(Launch).is_err()
+        {
+            report(&format!("{name} has stopped"));
+        }
+    })
 }
 
 pub fn report(message: &str) {
@@ -53,18 +95,120 @@ pub fn named(attrs: WindowAttributes, _app: &str) -> WindowAttributes {
     attrs.with_append(true)
 }
 
+/// Cascades a new window from the top left, below the bar, counting the
+/// windows of every application on the page.
+pub fn place(window: &Window) {
+    let (Some(document), Some(canvas)) = (document(), window.canvas()) else {
+        return;
+    };
+    let top = document
+        .get_element_by_id(BAR)
+        .map_or(0.0, |bar| bar.get_bounding_client_rect().bottom());
+    let shown = canvases(&document).len().saturating_sub(1) % CASCADE;
+    let step = CASCADE_STEP * shown as f64;
+    window.set_outer_position(LogicalPosition::new(MARGIN + step, top + MARGIN + step));
+    set_z(&canvas, top_z(&document) + 1);
+}
+
+/// Takes a closed window's canvas off the page; winit leaves it there.
+pub fn remove(window: &Window) {
+    if let Some(canvas) = window.canvas() {
+        canvas.remove();
+    }
+}
+
+/// Puts a window above all others on the page.
+pub fn raise(window: &Window) {
+    if let (Some(document), Some(canvas)) = (document(), window.canvas())
+        && z(&canvas) != Some(top_z(&document))
+    {
+        set_z(&canvas, top_z(&document) + 1);
+    }
+}
+
+/// Puts a window behind all others on the page.
+pub fn lower(window: &Window) -> bool {
+    let (Some(document), Some(canvas)) = (document(), window.canvas()) else {
+        return false;
+    };
+    let bottom = canvases(&document).iter().filter_map(z).min().unwrap_or(0);
+    set_z(&canvas, bottom - 1);
+    true
+}
+
+/// A clipboard all applications on the page share, and other tabs of the
+/// same site: it lives in the browser's local storage.
+struct LocalClipboard;
+
+impl Clipboard for LocalClipboard {
+    fn get(&mut self) -> Option<String> {
+        local_storage()?.get_item(CLIPBOARD).ok().flatten()
+    }
+
+    fn set(&mut self, text: String) {
+        let stored = local_storage().map(|s| s.set_item(CLIPBOARD, &text));
+        if !matches!(stored, Some(Ok(()))) {
+            report("clipboard: no local storage");
+        }
+    }
+}
+
 pub fn system_clipboard() -> Rc<RefCell<dyn Clipboard>> {
-    Rc::new(RefCell::new(Memory::default()))
+    Rc::new(RefCell::new(LocalClipboard))
+}
+
+fn local_storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok().flatten()
+}
+
+fn document() -> Option<Document> {
+    web_sys::window()?.document()
+}
+
+/// The windows on the page, of every application.
+fn canvases(document: &Document) -> Vec<HtmlElement> {
+    let Ok(list) = document.query_selector_all("canvas") else {
+        return Vec::new();
+    };
+    (0..list.length())
+        .filter_map(|i| list.item(i))
+        .filter_map(|node| node.dyn_into::<HtmlElement>().ok())
+        .collect()
+}
+
+fn z(canvas: &HtmlElement) -> Option<i32> {
+    canvas
+        .style()
+        .get_property_value("z-index")
+        .ok()?
+        .parse()
+        .ok()
+}
+
+fn top_z(document: &Document) -> i32 {
+    canvases(document).iter().filter_map(z).max().unwrap_or(0)
+}
+
+fn set_z(canvas: &HtmlElement, z: i32) {
+    if let Err(e) = canvas.style().set_property("z-index", &z.to_string()) {
+        web_sys::console::error_1(&e);
+    }
 }
 
 /// The bar first on the page: upload field, status line and the shared
 /// space form.
+/// Another application on the same page only adds its crash reports.
 fn add_bar() -> Result<(), JsValue> {
-    let document = web_sys::window()
-        .and_then(|w| w.document())
-        .ok_or("no document")?;
+    let document = document().ok_or("no document")?;
+    if let Some(bar) = document.get_element_by_id(BAR) {
+        let bar: HtmlElement = bar.dyn_into()?;
+        for file in crate::crash::pending() {
+            add_crash_report(&document, &bar, file)?;
+        }
+        return Ok(());
+    }
     let bar = element::<HtmlElement>(&document, "div")?;
-    bar.set_id("wimp-uploads");
+    bar.set_id(BAR);
     let status = element::<HtmlElement>(&document, "span")?;
     status.set_text_content(Some(&format!("Files go to {}", home().display())));
     add_uploads(&document, &bar, &status)?;

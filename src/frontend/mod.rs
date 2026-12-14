@@ -37,6 +37,10 @@ use crate::store;
 use resize::MIN_SIZE;
 use windows::Windows;
 
+/// Asks the application for a new window (see [`View::new_window`]).
+#[derive(Clone, Copy, Debug)]
+struct Launch;
+
 /// Opens a window of `size` logical pixels for each of `views` and runs
 /// them until the last one closes. `app` names the program to the window
 /// manager (the Wayland app_id, X11's `WM_CLASS`) and in messages.
@@ -66,7 +70,7 @@ pub fn run<V: View + 'static>(
     size: (u32, u32),
     views: Vec<V>,
 ) -> Result<(), Box<dyn Error>> {
-    match platform::run(Windows::new(app, size, views))? {
+    match platform::run(app, Windows::new(app, size, views))? {
         Some(windows) => windows.error.map_or(Ok(()), Err),
         None => Ok(()),
     }

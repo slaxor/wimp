@@ -13,6 +13,14 @@ demo-web:
     scripts/web.sh --example demo
     python3 -m http.server --directory target/web
 
+# The desktop with the demo on its icon bar, on http://localhost:8000.
+desktop:
+    scripts/web.sh --example demo
+    rm -rf target/desktop
+    cp -r desktop target/desktop
+    cp -r target/web target/desktop/wimp-demo
+    python3 -m http.server --directory target/desktop
+
 fmt:
     cargo fmt --all
 

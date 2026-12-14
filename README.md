@@ -41,7 +41,8 @@ module starts with an example that runs as a test.
 
 ## In the browser
 
-Built for `wasm32-unknown-unknown`, windows are canvases on the page and
+Built for `wasm32-unknown-unknown`, windows are canvases on the page,
+moved, raised and sent back by their furniture as on the desktop, and
 `store` keeps files in the browser's local storage (a few MB), under
 `/home`. An upload field above the windows, or dropping files on the
 page, puts files there; `store::download` hands a saved file out as a
@@ -51,6 +52,17 @@ publish it as an nginx image with the reusable `image.yml` workflow
 (`image/`: unprivileged, port 8080, a Content Security Policy that
 allows the page's own code and, through `CONNECT_SRC`, the shared
 space's server).
+
+### Desktop
+
+`desktop/` is a page with a RISC OS icon bar: one icon per application
+in its `apps.json`, each served from its own directory (`/drawplus/`,
+...). A click loads the application; once it runs, a click asks it for
+a new window (`View::new_window`). The applications share the page, so
+they share local storage, the clipboard and the shared space, and their
+windows stack among each other. `just desktop` tries it with the demo;
+the CI pushes the page as `ghcr.io/<owner>/desktop-web` on a version
+tag, with `apps.json` meant to come from the deployment.
 
 ### Shared space
 

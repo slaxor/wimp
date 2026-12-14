@@ -3,8 +3,15 @@
 //! browser adds that a saved file can be handed out with [`download`].
 
 #[cfg_attr(not(target_arch = "wasm32"), path = "native.rs")]
-#[cfg_attr(target_arch = "wasm32", path = "web.rs")]
+#[cfg_attr(target_arch = "wasm32", path = "web/mod.rs")]
 mod backend;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod s3;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod sigv4;
+
+#[cfg(target_arch = "wasm32")]
+pub use s3::Shared;
 
 use std::io;
 use std::path::{Path, PathBuf};

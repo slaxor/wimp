@@ -16,6 +16,10 @@ A RISC OS look-and-feel toolkit for small Rust applications, shared by
   input translation, sway focus, resize drags, config files, clipboard
 - `store`, `time` — files and clock, natively and in the browser
 
+```toml
+wimp = { git = "https://github.com/slaxor/wimp", features = ["winit"] }
+```
+
 ## In the browser
 
 Built for `wasm32-unknown-unknown`, windows are canvases on the page and
@@ -23,13 +27,23 @@ Built for `wasm32-unknown-unknown`, windows are canvases on the page and
 `/home`. An upload field above the windows, or dropping files on the
 page, puts files there; `store::download` hands a saved file out as a
 download. Applications build their page with `scripts/web.sh` and
-publish it with the reusable `pages.yml` workflow, or as an nginx image
-with `image.yml` (`image/`: unprivileged, port 8080, a Content Security
-Policy that allows the page's own code and, through `CONNECT_SRC`, the
-shared space's server).
+publish it as an nginx image with the reusable `image.yml` workflow
+(`image/`: unprivileged, port 8080, a Content Security Policy that
+allows the page's own code and, through `CONNECT_SRC`, the shared
+space's server).
 
-```toml
-wimp = { git = "https://github.com/slaxor/wimp", features = ["winit"] }
+### Shared space
+
+The "Shared space" form above the windows makes `/shared` a bucket on
+an S3 server such as Garage, for everyone who sets up the same bucket.
+The settings, key included, stay in that browser. Requests are signed
+(SigV4) and synchronous: the page waits while one runs. Whoever saves
+last wins. The bucket needs CORS for the page's origin:
+
+```sh
+aws s3api put-bucket-cors --endpoint-url https://objs.example.org --bucket shared \
+  --cors-configuration '{"CORSRules":[{"AllowedOrigins":["https://drawplus.example.org"],
+    "AllowedMethods":["GET","PUT","HEAD","DELETE"],"AllowedHeaders":["*"]}]}'
 ```
 
 ## Build & test

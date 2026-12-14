@@ -2,7 +2,8 @@
 //! page, messages go to the console, the clipboard is private (reading
 //! the browser's needs asynchronous permission prompts). Above the
 //! windows an upload field and the page as drop target bring files into
-//! the home directory of [`crate::store`].
+//! the home directory of [`crate::store`], and a form sets up its shared
+//! space.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -12,7 +13,8 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
-    Document, DragEvent, Event, File, FileList, FileReader, HtmlElement, HtmlInputElement,
+    Document, DragEvent, Event, File, FileList, FileReader, HtmlButtonElement, HtmlElement,
+    HtmlInputElement,
 };
 use winit::application::ApplicationHandler;
 use winit::error::EventLoopError;
@@ -21,12 +23,21 @@ use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
 use winit::window::WindowAttributes;
 
 use crate::clipboard::{Clipboard, Memory};
-use crate::store;
+use crate::store::{self, Shared};
+
+/// The fields of the shared space form: name and placeholder.
+const SHARED_FIELDS: [(&str, &str); 5] = [
+    ("endpoint", "https://objs.example.org"),
+    ("bucket", "bucket"),
+    ("region", "garage"),
+    ("access_key", "access key id"),
+    ("secret_key", "secret key"),
+];
 
 pub fn run<A: ApplicationHandler + 'static>(app: A) -> Result<Option<A>, EventLoopError> {
     std::panic::set_hook(Box::new(|info| report(&info.to_string())));
-    if let Err(e) = add_uploads() {
-        report(&format!("uploads: {e:?}"));
+    if let Err(e) = add_bar() {
+        report(&format!("page: {e:?}"));
     }
     EventLoop::new()?.spawn_app(app);
     Ok(None)
@@ -44,33 +55,135 @@ pub fn system_clipboard() -> Rc<RefCell<dyn Clipboard>> {
     Rc::new(RefCell::new(Memory::default()))
 }
 
-/// The upload field with its status line, first on the page, and the
-/// page taking dropped files.
-fn add_uploads() -> Result<(), JsValue> {
+/// The bar first on the page: upload field, status line and the shared
+/// space form.
+fn add_bar() -> Result<(), JsValue> {
     let document = web_sys::window()
         .and_then(|w| w.document())
         .ok_or("no document")?;
-    let body = document.body().ok_or("no body")?;
     let bar = element::<HtmlElement>(&document, "div")?;
     bar.set_id("wimp-uploads");
-    let input = element::<HtmlInputElement>(&document, "input")?;
-    input.set_type("file");
-    input.set_multiple(true);
     let status = element::<HtmlElement>(&document, "span")?;
     status.set_text_content(Some(&format!("Files go to {}", home().display())));
-    bar.append_with_node_2(&input, &status)?;
-    body.prepend_with_node_1(&bar)?;
+    add_uploads(&document, &bar, &status)?;
+    bar.append_with_node_1(&status)?;
+    add_shared_form(&document, &bar, &status)?;
+    document
+        .body()
+        .ok_or("no body")?
+        .prepend_with_node_1(&bar)?;
+    Ok(())
+}
 
+/// The upload field, and the page taking dropped files.
+fn add_uploads(
+    document: &Document,
+    bar: &HtmlElement,
+    status: &HtmlElement,
+) -> Result<(), JsValue> {
+    let input = element::<HtmlInputElement>(document, "input")?;
+    input.set_type("file");
+    input.set_multiple(true);
+    bar.append_with_node_1(&input)?;
     let shown = status.clone();
     let chosen = input.clone();
     listen(&input, "change", move |_: Event| {
         import(chosen.files(), &shown)
     })?;
-    listen(&document, "dragover", |e: DragEvent| e.prevent_default())?;
-    listen(&document, "drop", move |e: DragEvent| {
+    listen(document, "dragover", |e: DragEvent| e.prevent_default())?;
+    let status = status.clone();
+    listen(document, "drop", move |e: DragEvent| {
         e.prevent_default();
         import(e.data_transfer().and_then(|d| d.files()), &status);
     })
+}
+
+/// The shared space form, folded away: the fields filled in from the
+/// settings in use except the secret, which stays unless a new one is
+/// typed.
+fn add_shared_form(
+    document: &Document,
+    bar: &HtmlElement,
+    status: &HtmlElement,
+) -> Result<(), JsValue> {
+    let form = element::<HtmlElement>(document, "details")?;
+    form.set_id("wimp-shared");
+    let summary = element::<HtmlElement>(document, "summary")?;
+    summary.set_text_content(Some("Shared space"));
+    form.append_with_node_1(&summary)?;
+    let mut known = Shared::load();
+    let mut inputs = Vec::new();
+    for (name, placeholder) in SHARED_FIELDS {
+        let input = element::<HtmlInputElement>(document, "input")?;
+        input.set_placeholder(placeholder);
+        match (name, known.as_mut()) {
+            ("secret_key", Some(_)) => input.set_placeholder("secret key (kept)"),
+            (_, Some(shared)) => input.set_value(field(shared, name)),
+            _ => {}
+        }
+        if name == "secret_key" {
+            input.set_type("password");
+        }
+        form.append_with_node_1(&input)?;
+        inputs.push((name, input));
+    }
+    let connect = button(document, "Connect")?;
+    let forget = button(document, "Forget")?;
+    form.append_with_node_2(&connect, &forget)?;
+    bar.append_with_node_1(&form)?;
+
+    let shown = status.clone();
+    let typed = inputs.clone();
+    listen(&connect, "click", move |_: Event| {
+        shown.set_text_content(Some(&connected(&typed)));
+    })?;
+    let shown = status.clone();
+    listen(&forget, "click", move |_: Event| {
+        let message = match Shared::forget() {
+            Ok(()) => "Shared space forgotten".to_owned(),
+            Err(e) => format!("Shared space: {e}"),
+        };
+        shown.set_text_content(Some(&message));
+    })
+}
+
+/// Sets up the shared space from the form and says how that went.
+fn connected(inputs: &[(&str, HtmlInputElement)]) -> String {
+    let mut shared = Shared::load().unwrap_or_default();
+    for (name, input) in inputs {
+        let value = input.value().trim().to_owned();
+        if *name != "secret_key" || !value.is_empty() {
+            *field(&mut shared, name) = value;
+        }
+    }
+    let path = Path::new(Shared::MOUNT);
+    match shared.save().and_then(|()| store::list(path)) {
+        Ok(entries) => format!(
+            "{} is {} on {}: {} entries",
+            path.display(),
+            shared.bucket,
+            shared.endpoint,
+            entries.len()
+        ),
+        Err(e) => format!("Shared space: {e}"),
+    }
+}
+
+fn field<'a>(shared: &'a mut Shared, name: &str) -> &'a mut String {
+    match name {
+        "endpoint" => &mut shared.endpoint,
+        "bucket" => &mut shared.bucket,
+        "region" => &mut shared.region,
+        "access_key" => &mut shared.access_key,
+        _ => &mut shared.secret_key,
+    }
+}
+
+fn button(document: &Document, label: &str) -> Result<HtmlButtonElement, JsValue> {
+    let button = element::<HtmlButtonElement>(document, "button")?;
+    button.set_type("button");
+    button.set_text_content(Some(label));
+    Ok(button)
 }
 
 fn element<T: JsCast>(document: &Document, tag: &str) -> Result<T, JsValue> {

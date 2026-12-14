@@ -19,9 +19,8 @@
 #       CRASH_REPORTS_SECRET: ${{ secrets.CRASH_REPORTS_SECRET }}
 #
 # The release gets, for version 1.2.3:
-#   - archives: <app>-v1.2.3-<target>.tar.gz / .zip for Linux, macOS, Windows
+#   - archives: <app>-v1.2.3-<target>.tar.gz / .zip for Linux, Windows
 #   - Linux packages for x86_64 and aarch64: .deb, .rpm, Arch .pkg.tar.zst
-#   - macOS: <app>-1.2.3-macos.dmg, a universal .app, ad-hoc signed
 #   - Windows: <app>-1.2.3-windows-x64-setup.exe (NSIS)
 #   - SHA256SUMS
 #
@@ -112,12 +111,7 @@ jobs:
         include:
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
-    # GitHub's macOS runners are often too busy to take a job; a release
-    # then goes out without the macOS app rather than not at all.
-    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     runs-on: ${{ matrix.os }}
     env:
       TARGET: ${{ matrix.target }}
@@ -249,57 +243,6 @@ jobs:
           name: package-linux
           path: dist/*
 
-  macos:
-    needs: build
-    continue-on-error: true
-    runs-on: macos-latest
-    env:
-      DESCRIPTION: ${{ inputs.description }}
-      DOCS: ${{ inputs.docs }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: ${{ inputs.sources }}
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: bin-*-apple-darwin
-          path: bin
-      - name: dmg
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          contents="dmg/${APP}.app/Contents"
-          mkdir -p "${contents}/MacOS" dist
-          lipo -create -output "${contents}/MacOS/${APP}" \
-            "bin/bin-aarch64-apple-darwin/${APP}" "bin/bin-x86_64-apple-darwin/${APP}"
-          chmod 755 "${contents}/MacOS/${APP}"
-          cat > "${contents}/Info.plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleName</key><string>${APP}</string>
-            <key>CFBundleDisplayName</key><string>${APP}</string>
-            <key>CFBundleExecutable</key><string>${APP}</string>
-            <key>CFBundleIdentifier</key><string>io.github.slaxor.${APP}</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>${version}</string>
-            <key>CFBundleVersion</key><string>${version}</string>
-            <key>CFBundleGetInfoString</key><string>${DESCRIPTION}</string>
-            <key>LSMinimumSystemVersion</key><string>11.0</string>
-            <key>NSHighResolutionCapable</key><true/>
-          </dict>
-          </plist>
-          EOF
-          read -ra doc_files <<< "${DOCS}"
-          cp "${doc_files[@]}" dmg/
-          ln -s /Applications dmg/Applications
-          codesign --force --deep --sign - "dmg/${APP}.app"
-          hdiutil create -volname "${APP}" -srcfolder dmg -ov -format UDZO "dist/${APP}-${version}-macos.dmg"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: package-macos
-          path: dist/*
-
   windows:
     needs: build
     runs-on: windows-latest
@@ -355,7 +298,7 @@ jobs:
           path: dist/*
 
   release:
-    needs: [build, linux, macos, windows]
+    needs: [build, linux, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

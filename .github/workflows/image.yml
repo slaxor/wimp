@@ -13,6 +13,11 @@
 #     with:
 #       app: drawplus
 #       package: drawplus-gui
+#       crash_reports_endpoint: ${{ vars.CRASH_REPORTS_ENDPOINT }}
+#       crash_reports_bucket: ${{ vars.CRASH_REPORTS_BUCKET }}
+#       crash_reports_key_id: ${{ vars.CRASH_REPORTS_KEY_ID }}
+#     secrets:
+#       CRASH_REPORTS_SECRET: ${{ secrets.CRASH_REPORTS_SECRET }}
 #
 # The image serves on port 8080 as an unprivileged user. CONNECT_SRC
 # names the servers the page may talk to besides its own, e.g. the
@@ -37,6 +42,25 @@ on:
         required: false
         type: string
         default: ""
+      crash_reports_endpoint:
+        description: S3 server for crash reports, CRASH_REPORTS_ENDPOINT in the build
+        required: false
+        type: string
+        default: ""
+      crash_reports_bucket:
+        description: Bucket for crash reports, CRASH_REPORTS_BUCKET in the build
+        required: false
+        type: string
+        default: ""
+      crash_reports_key_id:
+        description: Key ID crash reports are sent with, CRASH_REPORTS_KEY_ID in the build; a build missing any of these sends none
+        required: false
+        type: string
+        default: ""
+    secrets:
+      CRASH_REPORTS_SECRET:
+        description: Secret of that key, CRASH_REPORTS_SECRET in the build
+        required: false
 
 permissions:
   contents: read
@@ -70,6 +94,11 @@ jobs:
         with:
           key: wasm32
       - run: scripts/web.sh "${PACKAGE}" "${APP}"
+        env:
+          CRASH_REPORTS_ENDPOINT: ${{ inputs.crash_reports_endpoint }}
+          CRASH_REPORTS_BUCKET: ${{ inputs.crash_reports_bucket }}
+          CRASH_REPORTS_KEY_ID: ${{ inputs.crash_reports_key_id }}
+          CRASH_REPORTS_SECRET: ${{ secrets.CRASH_REPORTS_SECRET }}
       - name: build and push
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

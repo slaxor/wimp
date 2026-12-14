@@ -83,8 +83,26 @@ not. Natively the program starts itself again for that window; in the
 browser the page offers the report when it is loaded again. Reports go
 to an S3 bucket as `<app>/<version>/<time>-<id>.txt`.
 
-The key ships inside the programs, so it is public: let it write, not
-read, and cap the bucket. With Garage:
+Where reports go reaches the program when it is built, through the
+environment variables `CRASH_REPORTS_ENDPOINT`, `CRASH_REPORTS_BUCKET`,
+`CRASH_REPORTS_KEY_ID` and `CRASH_REPORTS_SECRET`
+(`wimp::crash_destination!()`). A build missing any of them, a local
+one say, keeps the report on disk, says where, and offers nothing. The
+release and image workflows take the first three as the inputs
+`crash_reports_endpoint`, `crash_reports_bucket` and
+`crash_reports_key_id`, and the secret as the secret
+`CRASH_REPORTS_SECRET`; in the application's repository they are
+Actions variables and an Actions secret:
+
+```sh
+gh variable set CRASH_REPORTS_ENDPOINT --repo slaxor/<app> --body https://objs.example.org
+gh variable set CRASH_REPORTS_BUCKET --repo slaxor/<app> --body crashes
+gh variable set CRASH_REPORTS_KEY_ID --repo slaxor/<app> --body GK...
+gh secret set CRASH_REPORTS_SECRET --repo slaxor/<app>
+```
+
+Anyone who has the program can still dig the key out of it: let it
+write, not read, and cap the bucket. With Garage:
 
 ```sh
 garage bucket create crashes

@@ -9,8 +9,9 @@
 //!
 //! Keys and menus are bundled below; a `keys` or `menus` file in
 //! `~/.config/wimp-demo` replaces them. Demo > Crash panics on purpose,
-//! to show the crash report window; its destination is made up, so
-//! sending fails.
+//! to show the crash report window. Reports go where the CRASH_REPORTS_*
+//! variables said at build time (see `wimp::crash_destination!`);
+//! without them to a made-up server, so sending fails.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::cell::RefCell;
@@ -41,13 +42,16 @@ const WINDOW_SIZE: (u32, u32) = (560, 420);
 const TEXT_FILETYPE: u16 = 0xfff;
 const PAD: i32 = 6;
 
-/// Where crash reports would go: a made-up bucket.
-const CRASH_REPORTS: Destination = Destination {
-    endpoint: "https://objs.example.org",
-    bucket: "crashes",
-    region: "garage",
-    access_key: "GKexample",
-    secret_key: "secret",
+/// Where crash reports go: as built, or else a made-up bucket, so that
+/// the window still shows.
+const CRASH_REPORTS: Option<Destination> = match wimp::crash_destination!() {
+    Some(destination) => Some(destination),
+    None => Destination::from_build(
+        Some("https://objs.example.org"),
+        Some("crashes"),
+        Some("GKexample"),
+        Some("secret"),
+    ),
 };
 const SWATCH: i32 = 24;
 

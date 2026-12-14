@@ -4,18 +4,15 @@
 //! user was doing. Nothing is sent unless they choose Send.
 //!
 //! Call [`init`] first thing in `main`, before anything that could
-//! panic:
+//! panic. Where reports go comes from the build's environment
+//! ([`crash_destination!`](crate::crash_destination)), so it stays out
+//! of the source; a build without it keeps reports on disk and offers
+//! none:
 //!
 //! ```no_run
 //! use wimp::crash::{self, Destination};
 //!
-//! const CRASH_REPORTS: Destination = Destination {
-//!     endpoint: "https://objs.example.org",
-//!     bucket: "crashes",
-//!     region: "garage",
-//!     access_key: "GK...",
-//!     secret_key: "...",
-//! };
+//! const CRASH_REPORTS: Option<Destination> = wimp::crash_destination!();
 //!
 //! fn main() {
 //!     crash::init("hello", env!("CARGO_PKG_VERSION"), CRASH_REPORTS);
@@ -32,8 +29,8 @@
 //! discarded is offered at the next start.
 //!
 //! Reports go to an S3 bucket as `<app>/<version>/<time>-<id>.txt`. The
-//! key travels inside the program, so it is public: give it write
-//! access only, no read, and give the bucket a quota.
+//! key travels inside the program, so anyone with the program has it:
+//! give it write access only, no read, and give the bucket a quota.
 
 #[cfg_attr(not(target_arch = "wasm32"), path = "native.rs")]
 #[cfg_attr(target_arch = "wasm32", path = "web.rs")]
@@ -73,11 +70,75 @@ pub struct Destination {
     pub secret_key: &'static str,
 }
 
+impl Destination {
+    /// The destination from the build's settings, if all are there and
+    /// not empty; the region is Garage's, `garage`. Meant for
+    /// [`crash_destination!`](crate::crash_destination): a CI variable
+    /// that is not set reaches the build as an empty string.
+    ///
+    /// ```
+    /// use wimp::crash::Destination;
+    ///
+    /// let at = |bucket, secret| {
+    ///     Destination::from_build(Some("https://objs.example.org"), bucket, Some("GK1"), secret)
+    /// };
+    /// assert!(at(Some("crashes"), Some("s3cret")).is_some());
+    /// assert!(at(Some("crashes"), Some("")).is_none());
+    /// assert!(at(None, Some("s3cret")).is_none());
+    /// ```
+    pub const fn from_build(
+        endpoint: Option<&'static str>,
+        bucket: Option<&'static str>,
+        access_key: Option<&'static str>,
+        secret_key: Option<&'static str>,
+    ) -> Option<Destination> {
+        match (endpoint, bucket, access_key, secret_key) {
+            (Some(endpoint), Some(bucket), Some(access_key), Some(secret_key))
+                if !endpoint.is_empty()
+                    && !bucket.is_empty()
+                    && !access_key.is_empty()
+                    && !secret_key.is_empty() =>
+            {
+                Some(Destination {
+                    endpoint,
+                    bucket,
+                    region: "garage",
+                    access_key,
+                    secret_key,
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The [`Destination`] the program was built with: from the environment
+/// variables `CRASH_REPORTS_ENDPOINT`, `CRASH_REPORTS_BUCKET`,
+/// `CRASH_REPORTS_KEY_ID` and `CRASH_REPORTS_SECRET` at compile time,
+/// `None` unless all are set.
+///
+/// ```
+/// use wimp::crash::Destination;
+///
+/// const CRASH_REPORTS: Option<Destination> = wimp::crash_destination!();
+/// ```
+#[macro_export]
+macro_rules! crash_destination {
+    () => {
+        $crate::crash::Destination::from_build(
+            option_env!("CRASH_REPORTS_ENDPOINT"),
+            option_env!("CRASH_REPORTS_BUCKET"),
+            option_env!("CRASH_REPORTS_KEY_ID"),
+            option_env!("CRASH_REPORTS_SECRET"),
+        )
+    };
+}
+
 /// The program, as [`init`] was told.
 struct Setup {
     app: &'static str,
     version: &'static str,
-    to: Destination,
+    to: Option<Destination>,
     started: Instant,
 }
 
@@ -87,11 +148,12 @@ static TRAIL: Mutex<VecDeque<(f64, u64, Input)>> = Mutex::new(VecDeque::new());
 /// page goes on with half-done state) and get no report of their own.
 static CRASHED: AtomicBool = AtomicBool::new(false);
 
-/// Sets up crash reports for `app` at `version`, sent to `to`.
+/// Sets up crash reports for `app` at `version`, sent to `to`. Without a
+/// destination a crash only saves the report and says where.
 ///
 /// Natively, in the process started to show reports, this shows them
 /// and ends the process when their windows close; it does not return.
-pub fn init(app: &'static str, version: &'static str, to: Destination) {
+pub fn init(app: &'static str, version: &'static str, to: Option<Destination>) {
     let setup = SETUP.get_or_init(|| Setup {
         app,
         version,
@@ -123,9 +185,11 @@ pub(crate) fn note(window: u64, input: Input) {
     trail.push_back((setup.started.elapsed().as_secs_f64(), window, input));
 }
 
-/// The reports waiting to be sent or discarded, oldest first.
+/// The reports waiting to be sent or discarded, oldest first; none
+/// without a destination.
 pub(crate) fn pending() -> Vec<PathBuf> {
-    let Some(dir) = SETUP.get().and_then(|s| reports_dir(s.app)) else {
+    let setup = SETUP.get().filter(|s| s.to.is_some());
+    let Some(dir) = setup.and_then(|s| reports_dir(s.app)) else {
         return Vec::new();
     };
     let mut files: Vec<PathBuf> = store::list(&dir)
@@ -149,7 +213,10 @@ pub(crate) fn send(file: &Path, comment: &str) -> io::Result<()> {
         .ok_or_else(|| io::Error::other("a report without a name"))?;
     let key = format!("{}/{}/{}", setup.app, setup.version, name.to_string_lossy());
     let text = report::with_comment(&store::read_to_string(file)?, comment);
-    platform::upload(&setup.to, &key, text.as_bytes())?;
+    let to = setup
+        .to
+        .ok_or_else(|| io::Error::other("this build has no key to send reports with"))?;
+    platform::upload(&to, &key, text.as_bytes())?;
     store::remove_file(file)
 }
 
@@ -176,7 +243,8 @@ fn hook(info: &PanicHookInfo) {
     let file = dir.join(report::file_name(now, setup.started.elapsed().as_nanos()));
     let text = Report::new(setup, info, now).text();
     match store::create_dir_all(&dir).and_then(|()| store::write(&file, text)) {
-        Ok(()) => platform::crashed(),
+        Ok(()) if setup.to.is_some() => platform::crashed(),
+        Ok(()) => frontend::report(&format!("crash report: {}", file.display())),
         Err(e) => frontend::report(&format!("{}: {e}", file.display())),
     }
 }

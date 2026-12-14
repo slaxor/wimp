@@ -8,7 +8,9 @@
 //!   scripts/web.sh --example demo     (the browser version)
 //!
 //! Keys and menus are bundled below; a `keys` or `menus` file in
-//! `~/.config/wimp-demo` replaces them.
+//! `~/.config/wimp-demo` replaces them. Demo > Crash panics on purpose,
+//! to show the crash report window; its destination is made up, so
+//! sending fails.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::cell::RefCell;
@@ -20,6 +22,7 @@ use wimp::app::{Action, View};
 use wimp::canvas::{Canvas, Rect};
 use wimp::clipboard::Clipboard;
 use wimp::command::Call;
+use wimp::crash::{self, Destination};
 use wimp::dialog::{Dialog, DialogEvent};
 use wimp::field::TextField;
 use wimp::filepicker::{FilePicker, PickEvent};
@@ -37,6 +40,15 @@ const APP: &str = "wimp-demo";
 const WINDOW_SIZE: (u32, u32) = (560, 420);
 const TEXT_FILETYPE: u16 = 0xfff;
 const PAD: i32 = 6;
+
+/// Where crash reports would go: a made-up bucket.
+const CRASH_REPORTS: Destination = Destination {
+    endpoint: "https://objs.example.org",
+    bucket: "crashes",
+    region: "garage",
+    access_key: "GKexample",
+    secret_key: "secret",
+};
 const SWATCH: i32 = 24;
 
 const KEYS: &str = "\
@@ -64,6 +76,7 @@ const MENUS: &str = "\
     -
     \"New window\"    NEWWINDOW
     \"Close\"         CLOSE
+    \"Crash\"         CRASH
 .File \"File\"
     \"Open...\"       OPEN
     \"Save\"          SAVE
@@ -77,11 +90,12 @@ const MENUS: &str = "\
 
 /// Every command: name and the help shown while the pointer is on its
 /// menu entry.
-const COMMANDS: [(&str, &str); 12] = [
+const COMMANDS: [(&str, &str); 13] = [
     ("ADDLINE", "Add the field's text as a line"),
     ("CLEAR", "Remove all lines"),
     ("CLOSE", "Close this window, asking if lines would be lost"),
     ("COPY", "Copy the field's text to the clipboard"),
+    ("CRASH", "Panic, to show the crash report window"),
     ("INK", "Draw the lines in this Wimp colour"),
     ("NEWWINDOW", "Open another demo window"),
     ("OPEN", "Load a text file into a new window"),
@@ -155,6 +169,7 @@ struct Demo {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    crash::init(APP, env!("CARGO_PKG_VERSION"), CRASH_REPORTS);
     let keys = frontend::read_config(APP, "keys", KEYS)?;
     let menus = frontend::read_config(APP, "menus", MENUS)?;
     let kit = Rc::new(Kit {
@@ -331,6 +346,7 @@ impl Demo {
             "CLEAR" => self.edit(Vec::new()),
             "CLOSE" => self.close(),
             "COPY" => self.copy(),
+            "CRASH" => panic!("the demo crashed on purpose"),
             "INK" => self.set_ink(call.int()),
             "NEWWINDOW" => Action::Open(Box::new(Demo::new(Rc::clone(&self.kit)))),
             "OPEN" => self.pick_file(FilePicker::open(self.path.as_deref()), Purpose::Open),

@@ -35,11 +35,12 @@
 //! }
 //! ```
 
+use crate::button;
 use crate::canvas::{Canvas, Rect};
 use crate::font::Font;
 use crate::input::{Button, Input};
 use crate::keymap::{Key, Stroke};
-use crate::palette::{BLACK, CREAM, GREY1, GREY2, WHITE};
+use crate::palette::{BLACK, CREAM, GREY1};
 
 const PAD: i32 = 6;
 
@@ -158,7 +159,7 @@ impl<T: Copy> Dialog<T> {
         let button_w = self
             .buttons
             .iter()
-            .map(|(label, _)| font.str_width(label) + 4 * PAD)
+            .map(|(label, _)| button::width(font, label))
             .max()
             .unwrap_or(0);
         let buttons_w = self.buttons.len() as i32 * (button_w + PAD) - PAD;
@@ -208,13 +209,7 @@ impl<T: Copy> Dialog<T> {
             y += font.height;
         }
         for (i, (r, (label, _))) in g.buttons.iter().zip(&self.buttons).enumerate() {
-            canvas.fill(*r, GREY2);
-            canvas.bevel(*r, WHITE, BLACK);
-            if i == self.highlighted {
-                canvas.frame(Rect::new(r.x - 2, r.y - 2, r.w + 4, r.h + 4), BLACK);
-            }
-            let x = r.x + (r.w - font.str_width(label)) / 2;
-            font.draw_str(canvas, x, r.y + PAD, label, BLACK);
+            button::draw(canvas, *r, font, label, i == self.highlighted);
         }
     }
 }

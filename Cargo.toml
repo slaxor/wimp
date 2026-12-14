@@ -6,22 +6,26 @@ license = "GPL-3.0-only"
 description = "RISC OS look-and-feel toolkit: window furniture, menus, bitmap fonts, software rendering"
 
 [dependencies]
+hmac = { version = "0.13.0", optional = true }
+sha2 = { version = "0.11.3", optional = true }
 softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
 web-time = "1.1.0"
 winit = { version = "0.30.13", default-features = false, features = ["wayland", "wayland-dlopen", "x11", "rwh_06"], optional = true }
 
 [features]
-winit = ["dep:winit", "dep:softbuffer", "dep:arboard"]
+winit = ["dep:winit", "dep:softbuffer", "dep:arboard", "dep:rustls", "dep:ureq", "dep:hmac", "dep:sha2"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"], optional = true }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 hmac = "0.13.0"
 js-sys = "0.3.107"
 sha2 = "0.11.3"
 wasm-bindgen = "0.2.130"
-web-sys = { version = "0.3.107", features = ["Blob", "BlobPropertyBag", "Document", "DragEvent", "DataTransfer", "Element", "Event", "File", "FileList", "FileReader", "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "Node", "Storage", "Url", "Window", "console", "XmlHttpRequest", "HtmlButtonElement"] }
+web-sys = { version = "0.3.107", features = ["Blob", "BlobPropertyBag", "Document", "DragEvent", "DataTransfer", "Element", "Event", "File", "FileList", "FileReader", "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "Node", "Storage", "Url", "Window", "console", "XmlHttpRequest", "HtmlButtonElement", "Navigator"] }
 
 [[example]]
 name = "demo"

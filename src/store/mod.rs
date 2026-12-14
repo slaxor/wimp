@@ -23,8 +23,8 @@
 mod backend;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod s3;
-#[cfg(any(test, target_arch = "wasm32"))]
-mod sigv4;
+#[cfg(any(test, target_arch = "wasm32", feature = "winit"))]
+pub(crate) mod sigv4;
 
 #[cfg(target_arch = "wasm32")]
 pub use s3::Shared;

@@ -47,10 +47,12 @@ impl<V: View> Win<V> {
             return Action::None;
         }
         self.size = logical;
-        self.view.handle(Input::Resize {
+        let input = Input::Resize {
             w: logical.0,
             h: logical.1,
-        })
+        };
+        crate::crash::note(self.number, input);
+        self.view.handle(input)
     }
 }
 
@@ -86,6 +88,7 @@ impl<V: View> Windows<V> {
     }
 
     fn handle(&mut self, event_loop: &ActiveEventLoop, i: usize, input: Input) {
+        crate::crash::note(self.wins[i].number, input);
         let action = self.wins[i].view.handle(input);
         self.apply(event_loop, i, action);
     }

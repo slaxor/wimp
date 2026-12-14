@@ -19,7 +19,8 @@
 //! | [`app`], [`frontend`] | A [`View`](app::View) per window and the event loop that runs them |
 //! | [`input`], [`keymap`], [`command`] | Mouse and keys; key bindings to command strings like `SAVE` or `GOTO 12` |
 //! | [`menus`], [`popups`], [`menu`] | Menus defined in a file, opened and cascaded with the Menu button |
-//! | [`dialog`], [`field`], [`filepicker`] | A box with buttons, a text field with a caret, Open and Save |
+//! | [`dialog`], [`button`], [`field`], [`filepicker`] | A box with buttons, buttons alone, a text field with a caret, Open and Save |
+//! | [`crash`] | A window offering to send a report when the program panics |
 //! | [`store`], [`filetype`], [`clipboard`], [`time`] | Files (local storage in the browser), `,xxx` filetypes, clipboard, clock |
 //!
 //! # An application
@@ -122,15 +123,19 @@
 //! # Features
 //!
 //! - `winit`: [`frontend`], the windows and the event loop (winit and
-//!   softbuffer). Without it wimp only draws into buffers, which is all
-//!   that tests need.
+//!   softbuffer), and [`crash`] reports (sent over HTTPS with ureq and
+//!   rustls). Without it wimp only draws into buffers, which is all that
+//!   tests need.
 
 #![warn(missing_docs)]
 
 pub mod app;
+pub mod button;
 pub mod canvas;
 pub mod clipboard;
 pub mod command;
+#[cfg(feature = "winit")]
+pub mod crash;
 pub mod dialog;
 pub mod field;
 pub mod filepicker;

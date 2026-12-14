@@ -35,7 +35,8 @@ module starts with an example that runs as a test.
 | `app`, `frontend` (feature `winit`) | A `View` per window and the event loop that runs them |
 | `input`, `keymap`, `command` | Mouse and keys; `Keys` files binding keys to `NAME "arg":NAME` commands |
 | `menus`, `popups`, `menu` | Zap-style `Menus` files, cascading menus on the Menu button |
-| `dialog`, `field`, `filepicker` | A box with buttons, a text field with a caret, Open and Save |
+| `dialog`, `button`, `field`, `filepicker` | A box with buttons, buttons alone, a text field with a caret, Open and Save |
+| `crash` (feature `winit`) | A window offering to send a report when the program panics |
 | `store`, `filetype`, `clipboard`, `time` | Files, `,xxx` filetypes, clipboard and clock, natively and in the browser |
 
 ## In the browser
@@ -72,6 +73,33 @@ matching rule in one header, which browsers reject when there are
 several. The headers are named because `*` does not cover
 `Authorization`. Garage sends CORS headers only with successful
 answers, so a refused key shows in the browser as a CORS error.
+
+## Crash reports
+
+`crash::init` first thing in `main` turns a panic into a window with
+the report: message, place, backtrace, the last inputs (typed
+characters left out), system. The user can add a line and send it or
+not. Natively the program starts itself again for that window; in the
+browser the page offers the report when it is loaded again. Reports go
+to an S3 bucket as `<app>/<version>/<time>-<id>.txt`.
+
+The key ships inside the programs, so it is public: let it write, not
+read, and cap the bucket. With Garage:
+
+```sh
+garage bucket create crashes
+garage bucket set-quotas crashes --max-size 1GiB --max-objects 10000
+garage key create crash-reporter
+garage bucket allow --write crashes --key crash-reporter
+garage bucket info crashes        # the key: write only, no read
+```
+
+The browser versions also need CORS on the bucket for their origins,
+the same way as for the shared space below, and the page's
+`CONNECT_SRC` must allow the endpoint. Read the reports with any S3
+client and the admin key, e.g. `aws s3 sync s3://crashes ./crashes`.
+Release builds should keep their symbols (`strip = "debuginfo"`), or
+backtraces have no function names.
 
 ## Build & test
 

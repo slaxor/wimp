@@ -33,6 +33,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::button;
 use crate::canvas::{Canvas, Rect};
 use crate::field::TextField;
 use crate::filetype;
@@ -395,12 +396,8 @@ impl FilePicker {
             PickMode::Open => "Open",
             PickMode::Save => "Save",
         };
-        for (r, label) in [(g.cancel, "Cancel"), (g.ok, action)] {
-            canvas.fill(r, GREY2);
-            canvas.bevel(r, WHITE, BLACK);
-            let x = r.x + (r.w - font.str_width(label)) / 2;
-            font.draw_str(canvas, x, r.y + PAD, label, BLACK);
-        }
+        button::draw(canvas, g.cancel, font, "Cancel", false);
+        button::draw(canvas, g.ok, font, action, true);
     }
 }
 

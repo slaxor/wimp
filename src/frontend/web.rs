@@ -6,7 +6,7 @@
 //! space.
 
 use std::cell::RefCell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use wasm_bindgen::closure::Closure;
@@ -35,7 +35,9 @@ const SHARED_FIELDS: [(&str, &str); 5] = [
 ];
 
 pub fn run<A: ApplicationHandler + 'static>(app: A) -> Result<Option<A>, EventLoopError> {
-    std::panic::set_hook(Box::new(|info| report(&info.to_string())));
+    if !crate::crash::installed() {
+        std::panic::set_hook(Box::new(|info| report(&info.to_string())));
+    }
     if let Err(e) = add_bar() {
         report(&format!("page: {e:?}"));
     }
@@ -68,6 +70,9 @@ fn add_bar() -> Result<(), JsValue> {
     add_uploads(&document, &bar, &status)?;
     bar.append_with_node_1(&status)?;
     add_shared_form(&document, &bar, &status)?;
+    for file in crate::crash::pending() {
+        add_crash_report(&document, &bar, file)?;
+    }
     document
         .body()
         .ok_or("no body")?
@@ -144,6 +149,43 @@ fn add_shared_form(
             Err(e) => format!("Shared space: {e}"),
         };
         shown.set_text_content(Some(&message));
+    })
+}
+
+/// A report of an earlier crash, open: the text, a field for a comment,
+/// Send and Don't send. Either takes the report off the page.
+fn add_crash_report(document: &Document, bar: &HtmlElement, file: PathBuf) -> Result<(), JsValue> {
+    let panel = element::<HtmlElement>(document, "details")?;
+    panel.set_class_name("wimp-crash");
+    panel.set_attribute("open", "")?;
+    let summary = element::<HtmlElement>(document, "summary")?;
+    summary.set_text_content(Some(&format!(
+        "{} stopped because of a bug. This report helps fixing it; nothing is sent unless you choose Send.",
+        crate::crash::app()
+    )));
+    let text = element::<HtmlElement>(document, "pre")?;
+    text.set_text_content(Some(&store::read_to_string(&file).unwrap_or_default()));
+    let comment = element::<HtmlInputElement>(document, "input")?;
+    comment.set_placeholder("What were you doing? (optional, sent with the report)");
+    let send = button(document, "Send")?;
+    let discard = button(document, "Don't send")?;
+    let status = element::<HtmlElement>(document, "span")?;
+    panel.append_with_node_3(&summary, &text, &comment)?;
+    panel.append_with_node_3(&discard, &send, &status)?;
+    bar.append_with_node_1(&panel)?;
+
+    let (shown, sent, typed) = (panel.clone(), file.clone(), comment.clone());
+    listen(&send, "click", move |_: Event| {
+        match crate::crash::send(&sent, &typed.value()) {
+            Ok(()) => shown.remove(),
+            Err(e) => status.set_text_content(Some(&format!("Not sent: {e}"))),
+        }
+    })?;
+    listen(&discard, "click", move |_: Event| {
+        if let Err(e) = crate::crash::discard(&file) {
+            report(&format!("{}: {e}", file.display()));
+        }
+        panel.remove();
     })
 }
 

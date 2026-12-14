@@ -55,6 +55,10 @@ body { margin: 0; padding: 8px; background: #777; font: 14px sans-serif; }
 #wimp-uploads { margin-bottom: 8px; color: #fff; }
 #wimp-uploads span { margin-left: 1em; }
 canvas { display: block; margin-bottom: 8px; outline: none; }
+#wimp-crashed { margin: 0 0 8px; padding: 8px; background: #d00; color: #fff; }
+.wimp-crash { margin: 8px 0; padding: 4px 8px; background: #ddd; color: #000; }
+.wimp-crash pre { max-height: 20em; overflow: auto; padding: 4px; background: #fff; }
+.wimp-crash input { width: 40em; margin-right: 8px; }
 EOF
 }
 

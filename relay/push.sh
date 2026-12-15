@@ -2,10 +2,11 @@
 # shellcheck shell=bash
 # Builds the relay as a static binary and pushes it as an image: one
 # layer on a distroless base, running as nobody, listening on 8080.
-# Needs the x86_64-unknown-linux-musl target and crane (log in first).
+# Needs the x86_64-unknown-linux-musl target, cargo-zigbuild and crane
+# (logged in), as in the flake's ci shell.
 #
 #   relay/push.sh <image> <version> [<source url>]
-#   relay/push.sh ghcr.io/me/wimp-relay 0.1.0
+#   relay/push.sh git.example.org/me/wimp-relay 0.1.0
 set -euo pipefail
 
 base="${WIMP_RELAY_BASE:-gcr.io/distroless/static-debian12:nonroot}"
@@ -31,7 +32,7 @@ main() {
   [[ $# -eq 2 || $# -eq 3 ]] || usage
   local image="$1" version="$2" source="${3:-}" tarball labels=()
   [[ -n "${source}" ]] && labels=(--label "org.opencontainers.image.source=${source}")
-  cargo build --release --locked --package wimp-relay --target "${target}"
+  cargo zigbuild --release --locked --package wimp-relay --target "${target}"
   tarball="$(mktemp)"
   layer "target/${target}/release/wimp-relay" "${tarball}"
   crane --platform "${platform}" append --base "${base}" --new_layer "${tarball}" \

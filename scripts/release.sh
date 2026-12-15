@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# Builds a release of a wimp application into dist/, run in the
+# application's checkout (from its CI, in the ci shell of its flake):
+#   - archives for Linux (x86_64, aarch64) and Windows (x86_64)
+#   - .deb, .rpm and Arch packages for both Linux architectures
+#   - a Windows installer (NSIS)
+#   - the web version as a static page, left in target/web for its image
+#   - SHA256SUMS
+# Other architectures are cross-built with cargo-zigbuild, against glibc
+# 2.39. CRASH_REPORTS_* in the environment go into every build.
+#
+# The application describes itself in packaging/release.env (bash):
+#
+#   app=drawplus                    the binary and the packages
+#   package=drawplus-gui            the Cargo package building it
+#   description="..."               one line
+#   section=graphics                Debian section
+#   homepage=https://...
+#   docs=(README.md LICENSE)        shipped along
+#   depends=(fontconfig)            further runtime packages, optional
+#   recommends=(lilypond)           optional
+#
+# and provides packaging/<app>.desktop, optionally packaging/<app>.xml
+# (shared-mime-info) for its file types.
+#
+#   release.sh <version>
+set -euo pipefail
+
+scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly scripts
+readonly maintainer="slaxor <slaxor@users.noreply.github.com>"
+readonly glibc=2.39
+readonly linux_targets=(x86_64-unknown-linux-gnu:amd64 aarch64-unknown-linux-gnu:arm64)
+readonly windows_target=x86_64-pc-windows-gnu
+readonly out=dist
+
+usage() {
+  echo "usage: ${0##*/} <version>" >&2
+  exit 2
+}
+
+# Reads packaging/release.env; what it may leave out is empty.
+read_description() {
+  depends=()
+  recommends=()
+  # shellcheck source=/dev/null
+  source packaging/release.env
+  : "${app:?packaging/release.env names no app}" "${package:?}" "${description:?}"
+  : "${section:?}" "${homepage:?}" "${docs[0]:?}"
+}
+
+build() {
+  cargo zigbuild --release --locked --target "$1" --package "${package}"
+}
+
+binary() {
+  local target="$1" exe="${app}"
+  [[ "${target}" == *windows* ]] && exe="${app}.exe"
+  echo "target/${target}/release/${exe}"
+}
+
+archive() {
+  local version="$1" target="$2" name
+  name="${app}-v${version}-${target}"
+  rm -rf "${out:?}/${name}"
+  mkdir -p "${out}/${name}"
+  cp "$(binary "${target}")" "${docs[@]}" "${out}/${name}/"
+  if [[ "${target}" == *windows* ]]; then
+    (cd "${out}" && zip -qr "${name}.zip" "${name}")
+  else
+    tar czf "${out}/${name}.tar.gz" -C "${out}" "${name}"
+  fi
+  rm -r "${out:?}/${name}"
+}
+
+yaml_list() {
+  local indent="$1" key="$2" item
+  shift 2
+  (($# > 0)) || return 0
+  echo "${indent}${key}:"
+  for item in "$@"; do
+    echo "${indent}  - ${item}"
+  done
+}
+
+nfpm_config() {
+  local doc
+  echo "name: ${app}"
+  echo "arch: \${ARCH}"
+  echo "platform: linux"
+  echo "version: \${VERSION}"
+  echo "section: ${section}"
+  echo "priority: optional"
+  echo "maintainer: ${maintainer}"
+  echo "description: ${description}"
+  echo "homepage: ${homepage}"
+  echo "license: GPL-3.0-only"
+  yaml_list "" depends libwayland-client0 libxkbcommon0 libx11-6 libxcursor1 libxi6 libxrandr2 "${depends[@]}"
+  yaml_list "" recommends "${recommends[@]}"
+  echo "archlinux:"
+  echo "  packager: ${maintainer}"
+  echo "overrides:"
+  echo "  rpm:"
+  yaml_list "    " depends libwayland-client libxkbcommon libX11 libXcursor libXi libXrandr "${depends[@]}"
+  echo "  archlinux:"
+  yaml_list "    " depends wayland libxkbcommon libx11 libxcursor libxi libxrandr "${depends[@]}"
+  echo "contents:"
+  echo "  - src: staged/${app}"
+  echo "    dst: /usr/bin/${app}"
+  echo "    file_info: { mode: 0755 }"
+  echo "  - src: packaging/${app}.desktop"
+  echo "    dst: /usr/share/applications/${app}.desktop"
+  if [[ -f "packaging/${app}.xml" ]]; then
+    echo "  - src: packaging/${app}.xml"
+    echo "    dst: /usr/share/mime/packages/${app}.xml"
+  fi
+  for doc in "${docs[@]}"; do
+    echo "  - src: ${doc}"
+    echo "    dst: /usr/share/doc/${app}/${doc}"
+  done
+}
+
+linux_packages() {
+  local version="$1" pair format
+  nfpm_config > target/nfpm.yaml
+  mkdir -p staged
+  for pair in "${linux_targets[@]}"; do
+    cp "$(binary "${pair%%:*}")" "staged/${app}"
+    for format in deb rpm archlinux; do
+      VERSION="${version}" ARCH="${pair##*:}" \
+        nfpm package --config target/nfpm.yaml --packager "${format}" --target "${out}/"
+    done
+  done
+  rm -r staged
+}
+
+windows_installer() {
+  local version="$1" stage=target/nsis
+  rm -rf "${stage}"
+  mkdir -p "${stage}"
+  cp "$(binary "${windows_target}")" "${docs[@]}" "${stage}/"
+  cat > target/installer.nsi <<'NSI'
+Unicode true
+Name "${APP} ${VERSION}"
+OutFile "${OUT}/${APP}-${VERSION}-windows-x64-setup.exe"
+InstallDir "$PROGRAMFILES64\${APP}"
+RequestExecutionLevel admin
+!define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
+Page directory
+Page instfiles
+UninstPage uninstConfirm
+UninstPage instfiles
+Section
+  SetShellVarContext all
+  SetOutPath "$INSTDIR"
+  File "${STAGE}/*.*"
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${APP}.exe"
+  WriteRegStr HKLM "${UNINSTALL}" "DisplayName" "${APP}"
+  WriteRegStr HKLM "${UNINSTALL}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKLM "${UNINSTALL}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+SectionEnd
+Section "Uninstall"
+  SetShellVarContext all
+  Delete "$SMPROGRAMS\${APP}.lnk"
+  RMDir /r "$INSTDIR"
+  DeleteRegKey HKLM "${UNINSTALL}"
+SectionEnd
+NSI
+  makensis -V2 "-DAPP=${app}" "-DVERSION=${version}" "-DOUT=${PWD}/${out}" \
+    "-DSTAGE=${PWD}/${stage}" target/installer.nsi
+}
+
+web_page() {
+  local version="$1"
+  bash "${scripts}/web.sh" "${package}" "${app}"
+  tar czf "${out}/${app}-v${version}-web.tar.gz" -C target/web .
+}
+
+main() {
+  [[ $# -eq 1 ]] || usage
+  local version="${1#v}" pair
+  read_description
+  rm -rf "${out}"
+  mkdir -p "${out}"
+  for pair in "${linux_targets[@]}"; do
+    build "${pair%%:*}.${glibc}"
+    archive "${version}" "${pair%%:*}"
+  done
+  build "${windows_target}"
+  archive "${version}" "${windows_target}"
+  linux_packages "${version}"
+  windows_installer "${version}"
+  web_page "${version}"
+  (cd "${out}" && sha256sum -- * > SHA256SUMS)
+  ls -l "${out}"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

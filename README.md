@@ -47,12 +47,11 @@ moved, raised and sent back by their furniture as on the desktop, and
 `store` keeps files in the browser's local storage (a few MB), under
 `/home`. An upload field above the windows, or dropping files on the
 page, puts files there; `store::download` hands a saved file out as a
-download. Applications build their page with `scripts/web.sh` (a copy
-of wimp's, which also builds examples) and
-publish it as an nginx image with the reusable `image.yml` workflow
-(`image/`: unprivileged, port 8080, a Content Security Policy that
-allows the page's own code and, through `CONNECT_SRC`, the shared
-space's server).
+download. Applications build their page with wimp's `scripts/web.sh`
+(which also builds examples) and publish it as an nginx image with
+`image/push.sh` (unprivileged, port 8080, a Content Security Policy
+that allows the page's own code and, through `CONNECT_SRC`, the shared
+space's server); see Releases.
 
 Applications started with `frontend::run_restoring` get their windows
 back after the page reloads: a second after a change, what each view's
@@ -69,8 +68,50 @@ a new window (`View::new_window`). Applications that kept windows start
 by themselves when the page loads. The applications share the page, so
 they share local storage, the clipboard and the shared space, and their
 windows stack among each other. `just desktop` tries it with the demo;
-the CI pushes the page as `ghcr.io/<owner>/desktop-web` on a version
-tag, with `apps.json` meant to come from the deployment.
+the CI pushes the page as `<owner>/desktop-web` to Gitea's registry on
+a version tag, with `apps.json` meant to come from the deployment.
+
+### Releases
+
+An application's CI on a version tag builds everything with wimp's
+scripts, found through Cargo, in the ci shell of its flake (which takes
+the tools from wimp's: `wimp.lib.ciPackages pkgs`):
+
+- `scripts/release.sh <version>` puts into `dist/` archives for Linux
+  (x86_64, aarch64) and Windows, .deb, .rpm and Arch packages, a
+  Windows installer, the web page and SHA256SUMS. The application
+  describes itself in `packaging/release.env`; the script's header
+  says what goes there.
+- `scripts/gitea-release.sh <tag> dist/*` puts them on the Gitea
+  release of the tag.
+- `scripts/gitea-push.sh <app>-web <wimp>/image/push.sh target/web`
+  pushes the page as an image to Gitea's registry.
+
+```yaml
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test]
+    runs-on: nix
+    env:
+      CRASH_REPORTS_ENDPOINT: ${{ vars.CRASH_REPORTS_ENDPOINT }}
+      CRASH_REPORTS_BUCKET: ${{ vars.CRASH_REPORTS_BUCKET }}
+      CRASH_REPORTS_KEY_ID: ${{ vars.CRASH_REPORTS_KEY_ID }}
+      CRASH_REPORTS_SECRET: ${{ secrets.CRASH_REPORTS_SECRET }}
+      RELEASE_TOKEN: ${{ github.token }}
+      REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          wimp="$(cargo metadata --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "wimp") | .manifest_path')"
+          echo "WIMP=${wimp%/Cargo.toml}" >> "${GITHUB_ENV}"
+      - run: bash "${WIMP}/scripts/release.sh" "${GITHUB_REF_NAME}"
+      - run: bash "${WIMP}/scripts/gitea-release.sh" "${GITHUB_REF_NAME}" dist/*
+      - run: bash "${WIMP}/scripts/gitea-push.sh" <app>-web "${WIMP}/image/push.sh" target/web
+```
+
+`REGISTRY_TOKEN` is a token that may write packages, a secret like
+`CRASH_REPORTS_SECRET`; the job's own token may only write releases.
 
 ### Shared sessions
 
@@ -93,7 +134,8 @@ between host and guests. It stores nothing, logs no ids, and lets the
 guests go when the host leaves; a host proves itself with the secret
 whose hash is the id. It goes behind the same host as the desktop page
 (an Ingress path `/relay/`); `just desktop` runs it with the page.
-The CI pushes it as `ghcr.io/<owner>/wimp-relay` on a version tag.
+The CI pushes it as `<owner>/wimp-relay` to Gitea's registry on a
+version tag.
 
 ### Shared space
 
@@ -130,19 +172,11 @@ Where reports go reaches the program when it is built, through the
 environment variables `CRASH_REPORTS_ENDPOINT`, `CRASH_REPORTS_BUCKET`,
 `CRASH_REPORTS_KEY_ID` and `CRASH_REPORTS_SECRET`
 (`wimp::crash_destination!()`). A build missing any of them, a local
-one say, keeps the report on disk, says where, and offers nothing. The
-release and image workflows take the first three as the inputs
-`crash_reports_endpoint`, `crash_reports_bucket` and
-`crash_reports_key_id`, and the secret as the secret
-`CRASH_REPORTS_SECRET`; in the application's repository they are
-Actions variables and an Actions secret:
-
-```sh
-gh variable set CRASH_REPORTS_ENDPOINT --repo slaxor/<app> --body https://objs.example.org
-gh variable set CRASH_REPORTS_BUCKET --repo slaxor/<app> --body crashes
-gh variable set CRASH_REPORTS_KEY_ID --repo slaxor/<app> --body GK...
-gh secret set CRASH_REPORTS_SECRET --repo slaxor/<app>
-```
+one say, keeps the report on disk, says where, and offers nothing. In
+Gitea the first three are Actions variables and the last an Actions
+secret, set once for the owner of the repositories (user or
+organisation settings, Actions) so that every application's CI has
+them; the workflow below hands them to the build.
 
 Anyone who has the program can still dig the key out of it: let it
 write, not read, and cap the bucket. With Garage:

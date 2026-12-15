@@ -11,12 +11,48 @@
         system = "x86_64-linux";
         overlays = [ rust-overlay.overlays.default ];
       };
+      # What wimp and its applications are built for besides the host:
+      # the browser, the release targets, the relay's static binary.
+      rustTargets = [
+        "wasm32-unknown-unknown"
+        "aarch64-unknown-linux-gnu"
+        "x86_64-pc-windows-gnu"
+        "x86_64-unknown-linux-musl"
+      ];
+      # nixos-25.11 has cargo-zigbuild 0.20, which hands rustc's
+      # -Wl,--fix-cortex-a53-843419 to zig for aarch64; zig rejects it.
+      # 0.25 filters it out.
+      cargoZigbuild =
+        pkgs:
+        pkgs.rustPlatform.buildRustPackage rec {
+          pname = "cargo-zigbuild";
+          version = "0.25.0";
+          src = pkgs.fetchCrate {
+            inherit pname version;
+            hash = "sha256-n26dPLcUD653Z5gbGYNxCHuQe/5HiFx3uTpJ08iXn1M=";
+          };
+          cargoLock.lockFile = "${src}/Cargo.lock";
+          doCheck = false;
+        };
+      # What the CI of wimp and of its applications runs besides cargo:
+      # scripts/release.sh, gitea-release.sh, gitea-push.sh and the push
+      # scripts.
+      ciPackages = pkgs: [
+        (cargoZigbuild pkgs)
+        pkgs.zig
+        pkgs.nfpm
+        pkgs.nsis
+        pkgs.zip
+        pkgs.curl
+        pkgs.jq
+        pkgs.crane
+      ];
       rust = pkgs.rust-bin.stable.latest.default.override {
         extensions = [
           "rust-src"
           "rust-analyzer"
         ];
-        targets = [ "wasm32-unknown-unknown" ];
+        targets = rustTargets;
       };
       runtimeLibs = with pkgs; [
         wayland
@@ -26,15 +62,24 @@
         xorg.libXi
         xorg.libXrandr
       ];
-    in
-    {
-      devShells.x86_64-linux.default = pkgs.mkShell {
+      devShell = pkgs.mkShell {
         packages = [
           rust
           pkgs.just
           pkgs.python3
         ];
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
+      };
+    in
+    {
+      # For the applications' flakes: `wimp.lib.ciPackages pkgs`.
+      lib = { inherit rustTargets ciPackages; };
+      devShells.x86_64-linux = {
+        default = devShell;
+        ci = pkgs.mkShell {
+          inputsFrom = [ devShell ];
+          packages = ciPackages pkgs;
+        };
       };
     };
 }

@@ -53,12 +53,19 @@ publish it as an nginx image with the reusable `image.yml` workflow
 allows the page's own code and, through `CONNECT_SRC`, the shared
 space's server).
 
+Applications started with `frontend::run_restoring` get their windows
+back after the page reloads: a second after a change, what each view's
+`View::snapshot` gives (`snapshot::Document` for a window on a file,
+unsaved changes included) goes to local storage with the window's
+place and size.
+
 ### Desktop
 
 `desktop/` is a page with a RISC OS icon bar: one icon per application
 in its `apps.json`, each served from its own directory (`/drawplus/`,
 ...). A click loads the application; once it runs, a click asks it for
-a new window (`View::new_window`). The applications share the page, so
+a new window (`View::new_window`). Applications that kept windows start
+by themselves when the page loads. The applications share the page, so
 they share local storage, the clipboard and the shared space, and their
 windows stack among each other. `just desktop` tries it with the demo;
 the CI pushes the page as `ghcr.io/<owner>/desktop-web` on a version

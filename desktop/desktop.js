@@ -1,9 +1,11 @@
 // The desktop: an icon bar with the applications listed in apps.json,
 // each served from its own directory (/drawplus/, /zap/, ...). A click
 // on an icon starts the application; once it runs, a click asks it for
-// another window.
+// another window. Applications that kept windows before the page
+// reloaded start by themselves and bring them back.
 
 const LAUNCH_EVENT = "wimp-launch";
+const SESSION = "wimp:session:";
 const started = new Set();
 
 async function applications() {
@@ -46,9 +48,21 @@ async function launch(app, button) {
   }
 }
 
+function keptWindows(app) {
+  try {
+    return localStorage.getItem(SESSION + app.name) !== null;
+  } catch (error) {
+    console.error(`${app.title}: ${error}`);
+    return false;
+  }
+}
+
 const bar = document.getElementById("iconbar");
 try {
-  bar.append(...(await applications()).map(icon));
+  const apps = await applications();
+  const icons = apps.map(icon);
+  bar.append(...icons);
+  apps.forEach((app, i) => keptWindows(app) && launch(app, icons[i]));
 } catch (error) {
   bar.textContent = String(error);
 }

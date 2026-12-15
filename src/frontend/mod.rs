@@ -14,6 +14,7 @@ mod keys;
 #[cfg_attr(target_arch = "wasm32", path = "web.rs")]
 mod platform;
 mod resize;
+mod session;
 #[cfg_attr(not(unix), path = "sway_none.rs")]
 mod sway;
 mod windows;
@@ -35,6 +36,7 @@ use crate::clipboard::Clipboard;
 use crate::palette::BLACK;
 use crate::store;
 use resize::MIN_SIZE;
+use session::Session;
 use windows::Windows;
 
 /// Asks the application for a new window (see [`View::new_window`]).
@@ -70,7 +72,63 @@ pub fn run<V: View + 'static>(
     size: (u32, u32),
     views: Vec<V>,
 ) -> Result<(), Box<dyn Error>> {
-    match platform::run(app, Windows::new(app, size, views))? {
+    let views = views.into_iter().map(|v| (v, None)).collect();
+    start(app, Windows::new(app, size, views, None))
+}
+
+/// [`run`], with windows that come back after the page reloads. In the
+/// browser what each view's [`View::snapshot`] gives is kept in local
+/// storage while the application runs, a second after a change; on the
+/// next start `restore` turns each snapshot into a view again, opened
+/// where its window was. `views` open only if no window comes back.
+/// Natively this is [`run`].
+///
+/// ```no_run
+/// # use wimp::app::{Action, View};
+/// # use wimp::canvas::Canvas;
+/// # use wimp::input::Input;
+/// struct Note(String);
+/// impl View for Note {
+///     fn snapshot(&self) -> Option<Vec<u8>> {
+///         Some(self.0.clone().into_bytes())
+///     }
+/// #   fn handle(&mut self, _: Input) -> Action<Self> { Action::None }
+/// #   fn draw(&self, _: &mut Canvas) {}
+/// #   fn title(&self) -> String { String::new() }
+/// #   fn report(&mut self, _: String) {}
+/// }
+///
+/// fn main() -> Result<(), Box<dyn std::error::Error>> {
+///     let fresh = vec![Note(String::new())];
+///     wimp::frontend::run_restoring("note", (400, 300), fresh, |bytes| {
+///         String::from_utf8(bytes.to_vec()).ok().map(Note)
+///     })
+/// }
+/// ```
+pub fn run_restoring<V: View + 'static>(
+    app: &str,
+    size: (u32, u32),
+    views: Vec<V>,
+    mut restore: impl FnMut(&[u8]) -> Option<V>,
+) -> Result<(), Box<dyn Error>> {
+    if !platform::KEEPS_SESSION {
+        return run(app, size, views);
+    }
+    let (session, kept) = Session::load(app);
+    let restored: Vec<_> = kept
+        .into_iter()
+        .filter_map(|k| Some((restore(&k.snapshot)?, Some(k.place))))
+        .collect();
+    let views = if restored.is_empty() {
+        views.into_iter().map(|v| (v, None)).collect()
+    } else {
+        restored
+    };
+    start(app, Windows::new(app, size, views, Some(session)))
+}
+
+fn start<V: View + 'static>(app: &str, windows: Windows<V>) -> Result<(), Box<dyn Error>> {
+    match platform::run(app, windows)? {
         Some(windows) => windows.error.map_or(Ok(()), Err),
         None => Ok(()),
     }

@@ -9,7 +9,7 @@ use std::path::Path;
 use web_sys::Storage;
 
 use super::js_error;
-use crate::store::Entry;
+use crate::store::{self, Entry};
 
 const FILE: &str = "wimp:file:";
 const DIR: &str = "wimp:dir:";
@@ -20,20 +20,15 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
         .get_item(&key(FILE, path))
         .map_err(js_error)?
         .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-    text.chars()
-        .map(|c| {
-            u8::try_from(c).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "not a file"))
-        })
-        .collect()
+    store::from_chars(&text).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "not a file"))
 }
 
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         create_dir_all(parent)?;
     }
-    let text: String = bytes.iter().map(|&b| char::from(b)).collect();
     storage()?
-        .set_item(&key(FILE, path), &text)
+        .set_item(&key(FILE, path), &store::as_chars(bytes))
         .map_err(|_| io::Error::new(io::ErrorKind::StorageFull, "browser storage full"))
 }
 

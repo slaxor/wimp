@@ -2,7 +2,8 @@
 //! toolkit. The window holds a few lines of text: type into the field
 //! and press Return to add one, open and save them as files, copy and
 //! paste, pick the ink from a menu built at run time. Closing with
-//! unsaved lines asks first.
+//! unsaved lines asks first; in the browser the windows come back after
+//! a reload, unsaved lines included.
 //!
 //!   cargo run --example demo --features winit
 //!   scripts/web.sh --example demo     (the browser version)
@@ -35,6 +36,7 @@ use wimp::keymap::{Key, Keymap, Stroke};
 use wimp::menus::{Entry, MenuDef, MenuSet};
 use wimp::palette::{BLACK, GREY1, GREY4, WHITE, WIMP};
 use wimp::popups::{MenuContext, MenuEvent, MenuHost, Popups};
+use wimp::snapshot::Document;
 use wimp::store;
 
 const APP: &str = "wimp-demo";
@@ -182,7 +184,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         menus: MenuSet::parse(&menus, &[])?,
         clipboard: frontend::system_clipboard(),
     });
-    frontend::run(APP, WINDOW_SIZE, vec![Demo::new(kit)])
+    let fresh = vec![Demo::new(Rc::clone(&kit))];
+    frontend::run_restoring(APP, WINDOW_SIZE, fresh, |bytes| {
+        Demo::restore(bytes, Rc::clone(&kit))
+    })
 }
 
 impl Demo {
@@ -215,6 +220,29 @@ impl Demo {
             path: Some(path),
             ..Demo::new(kit)
         })
+    }
+
+    /// The window as [`View::snapshot`] kept it.
+    fn restore(bytes: &[u8], kit: Rc<Kit>) -> Option<Demo> {
+        let kept = Document::parse(bytes)?;
+        let text = String::from_utf8(kept.bytes).ok()?;
+        Some(Demo {
+            lines: text.lines().map(String::from).collect(),
+            path: kept.path,
+            modified: kept.modified,
+            ..Demo::new(kit)
+        })
+    }
+
+    /// Still as it opened: a file opened from here takes its place.
+    fn untouched(&self) -> bool {
+        self.path.is_none() && !self.modified
+    }
+
+    fn text(&self) -> String {
+        let mut text = self.lines.join("\n");
+        text.push('\n');
+        text
     }
 
     fn window(&self) -> Rect {
@@ -427,9 +455,7 @@ impl Demo {
         let Some(path) = self.path.clone() else {
             return self.save_as(purpose);
         };
-        let mut text = self.lines.join("\n");
-        text.push('\n');
-        if let Err(e) = store::write(&path, text) {
+        if let Err(e) = store::write(&path, self.text()) {
             return self.say(format!("{}: {e}", path.display()));
         }
         self.modified = false;
@@ -476,6 +502,7 @@ impl Demo {
             return self.save(purpose);
         }
         match Demo::open(path.clone(), Rc::clone(&self.kit)) {
+            Ok(demo) if self.untouched() => Action::Replace(Box::new(demo)),
             Ok(demo) => Action::Open(Box::new(demo)),
             Err(e) => self.say(format!("{}: {e}", path.display())),
         }
@@ -669,6 +696,15 @@ impl View for Demo {
 
     fn new_window(&mut self) -> Option<Demo> {
         Some(Demo::new(Rc::clone(&self.kit)))
+    }
+
+    fn snapshot(&self) -> Option<Vec<u8>> {
+        let kept = Document {
+            path: self.path.clone(),
+            modified: self.modified,
+            bytes: self.text().into_bytes(),
+        };
+        Some(kept.to_bytes())
     }
 }
 

@@ -10,6 +10,7 @@ use winit::event_loop::EventLoop;
 use winit::window::{Window, WindowAttributes};
 
 use super::Launch;
+use super::session::Place;
 use crate::clipboard::{Clipboard, Memory};
 
 /// Whether the application runs on after its last window closed.
@@ -27,8 +28,27 @@ pub fn report(message: &str) {
     eprintln!("{message}");
 }
 
+/// Whether windows are kept across restarts: natively they are not.
+pub const KEEPS_SESSION: bool = false;
+
 /// Where a new window goes: the window manager decides.
 pub fn place(_window: &Window) {}
+
+/// Where a kept window goes: the window manager decides that too.
+pub fn place_at(_window: &Window, _place: Place) {}
+
+/// The window manager keeps the stack.
+pub fn stacking(_window: &Window) -> Option<i32> {
+    None
+}
+
+/// Nothing is kept natively.
+pub fn load_session(_key: &str) -> Option<String> {
+    None
+}
+
+/// Nothing is kept natively.
+pub fn save_session(_key: &str, _text: &str) {}
 
 /// Takes a closed window off the screen: dropping it does.
 pub fn remove(_window: &Window) {}

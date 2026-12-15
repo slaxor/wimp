@@ -32,6 +32,19 @@ pub use s3::Shared;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Bytes as the characters U+0000 to U+00FF, one per byte: how the
+/// browser's text-only storage keeps them.
+#[cfg(any(target_arch = "wasm32", feature = "winit"))]
+pub(crate) fn as_chars(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| char::from(b)).collect()
+}
+
+/// The bytes [`as_chars`] made; None if a character is above U+00FF.
+#[cfg(any(target_arch = "wasm32", feature = "winit"))]
+pub(crate) fn from_chars(text: &str) -> Option<Vec<u8>> {
+    text.chars().map(|c| u8::try_from(c).ok()).collect()
+}
+
 /// A directory entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {

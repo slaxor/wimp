@@ -61,6 +61,9 @@ pub enum Action<V> {
     NextWindow,
     /// Open another window showing this view.
     Open(Box<V>),
+    /// Show this view in this window instead: e.g. a file opened from a
+    /// window that is still new and empty, which would only be in the way.
+    Replace(Box<V>),
 }
 
 impl<V> Action<V> {
@@ -100,12 +103,14 @@ impl<V> Action<V> {
             Action::Back => "Back",
             Action::NextWindow => "NextWindow",
             Action::Open(_) => "Open",
+            Action::Replace(_) => "Replace",
         }
     }
 }
 
-/// Actions are equal when they ask for the same thing; two `Open`s are
-/// equal whatever views they carry, which tests compare themselves.
+/// Actions are equal when they ask for the same thing; two `Open`s (or
+/// `Replace`s) are equal whatever views they carry, which tests compare
+/// themselves.
 impl<V> PartialEq for Action<V> {
     fn eq(&self, other: &Self) -> bool {
         self.name() == other.name()
@@ -114,11 +119,13 @@ impl<V> PartialEq for Action<V> {
 
 impl<V> Eq for Action<V> {}
 
-/// The variant's name, `Open(..)` for an `Open`.
+/// The variant's name, `Open(..)` for an `Open`, `Replace(..)` for a
+/// `Replace`.
 impl<V> fmt::Debug for Action<V> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Action::Open(_) => write!(f, "Open(..)"),
+            Action::Replace(_) => write!(f, "Replace(..)"),
             other => write!(f, "{}", other.name()),
         }
     }
@@ -152,6 +159,14 @@ pub trait View: Sized {
     fn new_window(&mut self) -> Option<Self> {
         None
     }
+
+    /// What brings this window back after the page reloads, handed to
+    /// the `restore` of [`crate::frontend::run_restoring`] on the next
+    /// start; [`crate::snapshot::Document`] suits a window on a file.
+    /// None, the default, leaves the window out.
+    fn snapshot(&self) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -162,13 +177,18 @@ mod tests {
 
     #[test]
     fn actions_combine_by_significance() {
-        let cases: [(Action<Nothing>, Action<Nothing>, Action<Nothing>); 6] = [
+        let cases: [(Action<Nothing>, Action<Nothing>, Action<Nothing>); 7] = [
             (Action::None, Action::None, Action::None),
             (Action::None, Action::Redraw, Action::Redraw),
             (Action::Redraw, Action::None, Action::Redraw),
             (Action::Redraw, Action::Close, Action::Close),
             (Action::Close, Action::Redraw, Action::Close),
             (Action::Move, Action::Open(Box::new(Nothing)), Action::Move),
+            (
+                Action::Redraw,
+                Action::Replace(Box::new(Nothing)),
+                Action::Replace(Box::new(Nothing)),
+            ),
         ];
         for (a, b, want) in cases {
             let label = format!("{a:?} and {b:?}");

@@ -29,7 +29,8 @@
 //! and draws itself. Whatever else should happen, it answers with an
 //! [`Action`](app::Action): draw again, close, move the window, open
 //! another one. [`frontend::run`] opens a window per view and carries
-//! that out. Coordinates are logical pixels; on a display with twice the
+//! that out; [`frontend::run_restoring`] also brings the windows back
+//! after the page reloads, in the browser. Coordinates are logical pixels; on a display with twice the
 //! density the canvas has scale 2 and fonts use their larger face.
 //!
 //! The usual window: a [`furniture::Layout`] for the window's size, the
@@ -153,6 +154,7 @@ pub mod menu;
 pub mod menus;
 pub mod palette;
 pub mod popups;
+pub mod snapshot;
 pub mod store;
 
 /// A clock that works in the browser too: `std::time` panics there.

@@ -27,6 +27,7 @@ use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys, Window
 use winit::window::{Window, WindowAttributes};
 
 use super::Launch;
+use super::session::Place;
 use crate::clipboard::Clipboard;
 use crate::store::{self, Shared};
 
@@ -50,6 +51,9 @@ const SHARED_FIELDS: [(&str, &str); 5] = [
     ("access_key", "access key id"),
     ("secret_key", "secret key"),
 ];
+
+/// Whether windows are kept across page reloads: in local storage.
+pub const KEEPS_SESSION: bool = true;
 
 /// Whether the application runs on after its last window closed: on a
 /// desktop page its icon can open a new one.
@@ -108,6 +112,41 @@ pub fn place(window: &Window) {
     let step = CASCADE_STEP * shown as f64;
     window.set_outer_position(LogicalPosition::new(MARGIN + step, top + MARGIN + step));
     set_z(&canvas, top_z(&document) + 1);
+}
+
+/// Puts a window back where it was before the page reloaded, in the
+/// stack too.
+pub fn place_at(window: &Window, place: Place) {
+    window.set_outer_position(LogicalPosition::new(place.x, place.y));
+    if let Some(canvas) = window.canvas() {
+        set_z(&canvas, place.z);
+    }
+}
+
+/// How far up the stack of the page's windows a window is.
+pub fn stacking(window: &Window) -> Option<i32> {
+    let canvas = window.canvas()?;
+    z(&canvas)
+}
+
+/// What was kept under `key` in local storage.
+pub fn load_session(key: &str) -> Option<String> {
+    local_storage()?.get_item(key).ok().flatten()
+}
+
+/// Keeps `text` under `key` in local storage; an empty text removes it.
+pub fn save_session(key: &str, text: &str) {
+    let Some(storage) = local_storage() else {
+        return report("session: no local storage");
+    };
+    let stored = if text.is_empty() {
+        storage.remove_item(key)
+    } else {
+        storage.set_item(key, text)
+    };
+    if stored.is_err() {
+        report("session: browser storage full, the windows are not kept");
+    }
 }
 
 /// Takes a closed window's canvas off the page; winit leaves it there.

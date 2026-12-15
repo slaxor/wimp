@@ -7,12 +7,13 @@ use std::rc::Rc;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, WindowEvent};
-use winit::event_loop::ActiveEventLoop;
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::ModifiersState;
 use winit::window::{Fullscreen, ResizeDirection, Window, WindowId};
 
 use super::keys::{Click, map_button, map_key, wheel_lines};
 use super::resize::ResizeDrag;
+use super::session::{Kept, Place, Session};
 use super::sway::Sway;
 use super::{
     Launch, Surface, create_window, integer_scale, platform, present, report, window_below,
@@ -64,7 +65,8 @@ impl<V: View> Win<V> {
 pub(super) struct Windows<V> {
     app: String,
     size: (u32, u32),
-    pending: Vec<V>,
+    /// The windows to open at the start, and where if they were kept.
+    pending: Vec<(V, Option<Place>)>,
     wins: Vec<Win<V>>,
     opened: u64,
     focus_clock: u64,
@@ -74,12 +76,19 @@ pub(super) struct Windows<V> {
     /// The view of the last window closed, where the application runs on
     /// without windows: it makes the next one on a [`Launch`].
     idle: Option<V>,
+    /// Where the windows are kept across reloads, if they are.
+    session: Option<Session>,
     /// What ended the program early, if anything did.
     pub(super) error: Option<Box<dyn Error>>,
 }
 
 impl<V: View> Windows<V> {
-    pub(super) fn new(app: &str, size: (u32, u32), views: Vec<V>) -> Windows<V> {
+    pub(super) fn new(
+        app: &str,
+        size: (u32, u32),
+        views: Vec<(V, Option<Place>)>,
+        session: Option<Session>,
+    ) -> Windows<V> {
         Windows {
             app: app.into(),
             size,
@@ -91,6 +100,7 @@ impl<V: View> Windows<V> {
             mods: ModifiersState::empty(),
             last_click: None,
             idle: None,
+            session,
             error: None,
         }
     }
@@ -150,7 +160,11 @@ impl<V: View> Windows<V> {
             }
             Action::NextWindow => self.focus((i + 1) % self.wins.len()),
             Action::Open(view) => {
-                self.open(event_loop, *view);
+                self.open(event_loop, *view, None);
+                Ok(())
+            }
+            Action::Replace(view) => {
+                self.replace(event_loop, i, *view);
                 Ok(())
             }
         };
@@ -160,6 +174,47 @@ impl<V: View> Windows<V> {
             win.view.report(e.to_string());
             win.window.request_redraw();
         }
+        self.touch(event_loop);
+    }
+
+    /// Window `i` shows `view` from now on, which learns its size and
+    /// whether it has the focus.
+    fn replace(&mut self, event_loop: &ActiveEventLoop, i: usize, view: V) {
+        let win = &mut self.wins[i];
+        win.view = view;
+        win.size = (0, 0);
+        let resized = win.fit();
+        let focus = Input::Focus(win.window.has_focus());
+        let action = resized.and(win.view.handle(focus));
+        win.window.request_redraw();
+        self.apply(event_loop, i, action);
+    }
+
+    /// Something may have changed: the session is written down soon.
+    fn touch(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(session) = &mut self.session {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(session.touch()));
+        }
+    }
+
+    /// Writes the windows down, the frontmost last: where the platform
+    /// keeps no stack, it comes back in front for being opened last.
+    fn keep(&mut self) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let mut wins: Vec<&Win<V>> = self.wins.iter().collect();
+        wins.sort_by_key(|w| w.focused_at);
+        let kept: Vec<Kept> = wins
+            .into_iter()
+            .filter_map(|w| {
+                Some(Kept {
+                    place: Place::of(&w.window)?,
+                    snapshot: w.view.snapshot()?,
+                })
+            })
+            .collect();
+        session.save(&kept);
     }
 
     /// Moves by the window manager if it can, else by following the
@@ -198,9 +253,10 @@ impl<V: View> Windows<V> {
         }
     }
 
-    fn open(&mut self, event_loop: &ActiveEventLoop, view: V) {
+    fn open(&mut self, event_loop: &ActiveEventLoop, view: V, place: Option<Place>) {
         let title = view.title();
-        match create_window(event_loop, &self.app, &title, self.size) {
+        let size = place.map_or(self.size, |p| (p.w, p.h));
+        match create_window(event_loop, &self.app, &title, size) {
             Ok((window, surface)) => {
                 self.opened += 1;
                 let mut win = Win {
@@ -217,7 +273,10 @@ impl<V: View> Windows<V> {
                     moving: None,
                     focused_at: 0,
                 };
-                platform::place(&win.window);
+                match place {
+                    Some(place) => platform::place_at(&win.window, place),
+                    None => platform::place(&win.window),
+                }
                 win.fit();
                 self.wins.push(win);
             }
@@ -290,9 +349,22 @@ impl<V: View> Windows<V> {
 
 impl<V: View> ApplicationHandler<Launch> for Windows<V> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        for view in std::mem::take(&mut self.pending) {
-            self.open(event_loop, view);
+        for (view, place) in std::mem::take(&mut self.pending) {
+            self.open(event_loop, view, place);
         }
+    }
+
+    /// Writes the session down when it is due.
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(due) = self.session.as_ref().and_then(|s| s.due) else {
+            return;
+        };
+        if web_time::Instant::now() < due {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(due));
+            return;
+        }
+        self.keep();
+        event_loop.set_control_flow(ControlFlow::Wait);
     }
 
     /// A new window from the view that was used last, or from the last
@@ -304,7 +376,10 @@ impl<V: View> ApplicationHandler<Launch> for Windows<V> {
             None => self.idle.as_mut().and_then(View::new_window),
         };
         match new {
-            Some(view) => self.open(event_loop, view),
+            Some(view) => {
+                self.open(event_loop, view, None);
+                self.touch(event_loop);
+            }
             None => report(&format!("{} opens no new windows", self.app)),
         }
     }

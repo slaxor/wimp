@@ -1,9 +1,14 @@
 //! The windows of an application: one per [`View`], created, drawn and
-//! fed with input here, and changed as the views' [`Action`]s ask.
+//! fed with input here, and changed as the views' [`Action`]s ask. In
+//! the browser they are also kept across reloads and shared (see
+//! `shared`).
+
+mod shared;
 
 use std::error::Error;
 use std::rc::Rc;
 
+use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, WindowEvent};
@@ -13,13 +18,16 @@ use winit::window::{Fullscreen, ResizeDirection, Window, WindowId};
 
 use super::keys::{Click, map_button, map_key, wheel_lines};
 use super::resize::ResizeDrag;
-use super::session::{Kept, Place, Session};
+use super::session::{DELAY, Kept, Place, Session};
 use super::sway::Sway;
 use super::{
-    Launch, Surface, create_window, integer_scale, platform, present, report, window_below,
+    Role, Surface, Wake, create_window, integer_scale, platform, present, report, window_below,
 };
 use crate::app::{Action, View};
 use crate::input::{Button, Input};
+
+/// Turns a snapshot into a view (see [`View::snapshot`]).
+pub(super) type Restore<V> = Box<dyn FnMut(&[u8]) -> Option<V>>;
 
 /// One open window and the view it shows.
 struct Win<V> {
@@ -37,6 +45,8 @@ struct Win<V> {
     /// Where the pointer was in the window when a move by hand started.
     moving: Option<PhysicalPosition<f64>>,
     focused_at: u64,
+    /// On a guest's page: the host's number for the window it shows.
+    remote: Option<u64>,
 }
 
 impl<V: View> Win<V> {
@@ -74,21 +84,22 @@ pub(super) struct Windows<V> {
     mods: ModifiersState,
     last_click: Option<Click>,
     /// The view of the last window closed, where the application runs on
-    /// without windows: it makes the next one on a [`Launch`].
+    /// without windows: it makes the next one on a [`Wake::Launch`].
     idle: Option<V>,
     /// Where the windows are kept across reloads, if they are.
     session: Option<Session>,
+    /// Turns snapshots into views, for restoring and sharing.
+    restore: Option<Restore<V>>,
+    /// When the windows are next kept and shared, if something changed.
+    due: Option<Instant>,
+    /// The shared session, if there is one.
+    shared: shared::Shared,
     /// What ended the program early, if anything did.
     pub(super) error: Option<Box<dyn Error>>,
 }
 
 impl<V: View> Windows<V> {
-    pub(super) fn new(
-        app: &str,
-        size: (u32, u32),
-        views: Vec<(V, Option<Place>)>,
-        session: Option<Session>,
-    ) -> Windows<V> {
+    pub(super) fn new(app: &str, size: (u32, u32), views: Vec<(V, Option<Place>)>) -> Windows<V> {
         Windows {
             app: app.into(),
             size,
@@ -100,9 +111,26 @@ impl<V: View> Windows<V> {
             mods: ModifiersState::empty(),
             last_click: None,
             idle: None,
-            session,
+            session: None,
+            restore: None,
+            due: None,
+            shared: shared::Shared::default(),
             error: None,
         }
+    }
+
+    /// Keeps the windows in `session`, shares them as `role` says, and
+    /// makes views from snapshots with `restore`.
+    pub(super) fn keeping(
+        mut self,
+        session: Option<Session>,
+        role: Role,
+        restore: Restore<V>,
+    ) -> Windows<V> {
+        self.session = session;
+        self.shared.role = role;
+        self.restore = Some(restore);
+        self
     }
 
     fn handle(&mut self, event_loop: &ActiveEventLoop, i: usize, input: Input) {
@@ -124,15 +152,8 @@ impl<V: View> Windows<V> {
                 Ok(())
             }
             Action::Close => {
-                let closed = self.wins.remove(i);
-                platform::remove(&closed.window);
-                if self.wins.is_empty() {
-                    if platform::RUNS_WITHOUT_WINDOWS {
-                        self.idle = Some(closed.view);
-                    } else {
-                        event_loop.exit();
-                    }
-                }
+                self.dismiss(i);
+                self.close(event_loop, i);
                 Ok(())
             }
             Action::ToggleSize => {
@@ -190,10 +211,25 @@ impl<V: View> Windows<V> {
         self.apply(event_loop, i, action);
     }
 
-    /// Something may have changed: the session is written down soon.
+    /// Takes window `i` off the screen. The application ends with its
+    /// last window, unless it runs on without (in the browser).
+    fn close(&mut self, event_loop: &ActiveEventLoop, i: usize) {
+        let closed = self.wins.remove(i);
+        platform::remove(&closed.window);
+        if self.wins.is_empty() {
+            if platform::RUNS_WITHOUT_WINDOWS {
+                self.idle = Some(closed.view);
+            } else {
+                event_loop.exit();
+            }
+        }
+    }
+
+    /// Something may have changed: the windows are kept and shared soon.
     fn touch(&mut self, event_loop: &ActiveEventLoop) {
-        if let Some(session) = &mut self.session {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(session.touch()));
+        if self.session.is_some() || self.shared.is_connected() {
+            let due = *self.due.get_or_insert_with(|| Instant::now() + DELAY);
+            event_loop.set_control_flow(ControlFlow::WaitUntil(due));
         }
     }
 
@@ -215,6 +251,23 @@ impl<V: View> Windows<V> {
             })
             .collect();
         session.save(&kept);
+    }
+
+    /// A new window from the view that was used last, or from the last
+    /// one closed.
+    fn launch(&mut self, event_loop: &ActiveEventLoop) {
+        let last = self.wins.iter_mut().max_by_key(|w| w.focused_at);
+        let new = match last {
+            Some(win) => win.view.new_window(),
+            None => self.idle.as_mut().and_then(View::new_window),
+        };
+        match new {
+            Some(view) => {
+                self.open(event_loop, view, None);
+                self.touch(event_loop);
+            }
+            None => report(&format!("{} opens no new windows", self.app)),
+        }
     }
 
     /// Moves by the window manager if it can, else by following the
@@ -253,7 +306,13 @@ impl<V: View> Windows<V> {
         }
     }
 
-    fn open(&mut self, event_loop: &ActiveEventLoop, view: V, place: Option<Place>) {
+    /// Opens a window for `view`, at `place` if given; its index.
+    fn open(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        view: V,
+        place: Option<Place>,
+    ) -> Option<usize> {
         let title = view.title();
         let size = place.map_or(self.size, |p| (p.w, p.h));
         match create_window(event_loop, &self.app, &title, size) {
@@ -272,6 +331,7 @@ impl<V: View> Windows<V> {
                     resizing: None,
                     moving: None,
                     focused_at: 0,
+                    remote: None,
                 };
                 match place {
                     Some(place) => platform::place_at(&win.window, place),
@@ -279,8 +339,12 @@ impl<V: View> Windows<V> {
                 }
                 win.fit();
                 self.wins.push(win);
+                Some(self.wins.len() - 1)
             }
-            Err(e) => self.fail(event_loop, e),
+            Err(e) => {
+                self.fail(event_loop, e);
+                None
+            }
         }
     }
 
@@ -347,40 +411,38 @@ impl<V: View> Windows<V> {
     }
 }
 
-impl<V: View> ApplicationHandler<Launch> for Windows<V> {
+impl<V: View> ApplicationHandler<Wake> for Windows<V> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         for (view, place) in std::mem::take(&mut self.pending) {
             self.open(event_loop, view, place);
         }
+        self.connect();
     }
 
-    /// Writes the session down when it is due.
+    /// Keeps and shares the windows when that is due, connects again
+    /// when that is.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(due) = self.session.as_ref().and_then(|s| s.due) else {
-            return;
-        };
-        if web_time::Instant::now() < due {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(due));
-            return;
+        let now = Instant::now();
+        if self.due.is_some_and(|due| due <= now) {
+            self.due = None;
+            self.keep();
+            self.share();
         }
-        self.keep();
-        event_loop.set_control_flow(ControlFlow::Wait);
+        if self.shared.retry_due(now) {
+            self.connect();
+        }
+        let next = [self.due, self.shared.retry_at()]
+            .into_iter()
+            .flatten()
+            .min();
+        event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
-    /// A new window from the view that was used last, or from the last
-    /// one closed.
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, _: Launch) {
-        let last = self.wins.iter_mut().max_by_key(|w| w.focused_at);
-        let new = match last {
-            Some(win) => win.view.new_window(),
-            None => self.idle.as_mut().and_then(View::new_window),
-        };
-        match new {
-            Some(view) => {
-                self.open(event_loop, view, None);
-                self.touch(event_loop);
-            }
-            None => report(&format!("{} opens no new windows", self.app)),
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, wake: Wake) {
+        match wake {
+            Wake::Launch => self.launch(event_loop),
+            Wake::Share(on) => self.share_switched(on),
+            Wake::Net(link, net) => self.net(event_loop, link, net),
         }
     }
 

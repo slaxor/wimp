@@ -17,4 +17,15 @@ server {
     location / {
         try_files $uri $uri/ =404;
     }
+
+    # A shared session's link (/<id>#<key>) is the desktop page.
+    location ~ "^/[A-Za-z0-9_-]{43}$" {
+        try_files /index.html =404;
+    }
+
+    # The relay of shared sessions, where an Ingress does not send it
+    # to its own service: there is none here.
+    location /relay/ {
+        return 404;
+    }
 }

@@ -5,15 +5,15 @@
 //! in logical pixels and the place in the stack, then `length`
 //! characters U+0000 to U+00FF, one per byte of the snapshot.
 
-use web_time::{Duration, Instant};
+use web_time::Duration;
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::window::Window;
 
 use super::{platform, report};
 use crate::store;
 
-/// How long after a change the windows are written down: what a reload
-/// or a crash can lose at most.
+/// How long after a change the windows are written down and shared: what
+/// a reload or a crash can lose at most.
 pub(super) const DELAY: Duration = Duration::from_secs(1);
 
 /// Where a window was on the page, in logical pixels, and how far up
@@ -24,7 +24,8 @@ pub(super) struct Place {
     pub y: i32,
     pub w: u32,
     pub h: u32,
-    pub z: i32,
+    /// Where the platform keeps a stack; none puts the window on top.
+    pub z: Option<i32>,
 }
 
 impl Place {
@@ -38,7 +39,7 @@ impl Place {
             y: at.y,
             w: size.width,
             h: size.height,
-            z: platform::stacking(window).unwrap_or(0),
+            z: platform::stacking(window),
         })
     }
 }
@@ -50,13 +51,10 @@ pub(super) struct Kept {
     pub snapshot: Vec<u8>,
 }
 
-/// The kept windows of one application, written a [`DELAY`] after
-/// something changed.
+/// The kept windows of one application.
 pub(super) struct Session {
     key: String,
     written: String,
-    /// When the windows are due to be written down, if they changed.
-    pub due: Option<Instant>,
 }
 
 impl Session {
@@ -68,23 +66,11 @@ impl Session {
             report(&format!("{app}: the windows kept last time are unreadable"));
             Vec::new()
         });
-        let session = Session {
-            key,
-            written,
-            due: None,
-        };
-        (session, kept)
-    }
-
-    /// Notes a change: the windows are written down a [`DELAY`] from
-    /// the first change since they were last. When that is.
-    pub fn touch(&mut self) -> Instant {
-        *self.due.get_or_insert_with(|| Instant::now() + DELAY)
+        (Session { key, written }, kept)
     }
 
     /// Writes `kept` down, if it differs from what was written last.
     pub fn save(&mut self, kept: &[Kept]) {
-        self.due = None;
         let text = encode(kept);
         if text != self.written {
             platform::save_session(&self.key, &text);
@@ -97,6 +83,7 @@ fn encode(kept: &[Kept]) -> String {
     kept.iter()
         .map(|k| {
             let Place { x, y, w, h, z } = k.place;
+            let z = z.unwrap_or(0);
             let len = k.snapshot.len();
             format!(
                 "{x} {y} {w} {h} {z} {len}\n{}",
@@ -136,7 +123,7 @@ fn header(line: &str) -> Option<(Place, usize)> {
         y: y.parse().ok()?,
         w: w.parse().ok()?,
         h: h.parse().ok()?,
-        z: z.parse().ok()?,
+        z: Some(z.parse().ok()?),
     };
     Some((place, len.parse().ok()?))
 }
@@ -152,7 +139,7 @@ mod tests {
                 y: 40,
                 w: 640,
                 h: 480,
-                z: -3,
+                z: Some(-3),
             },
             snapshot: snapshot.to_vec(),
         }

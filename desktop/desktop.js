@@ -2,10 +2,13 @@
 // each served from its own directory (/drawplus/, /zap/, ...). A click
 // on an icon starts the application; once it runs, a click asks it for
 // another window. Applications that kept windows before the page
-// reloaded start by themselves and bring them back.
+// reloaded start by themselves and bring them back. On a shared
+// session's page (/<id>#<key>) every application starts, to show the
+// owner's windows.
 
 const LAUNCH_EVENT = "wimp-launch";
 const SESSION = "wimp:session:";
+const SHARED_SESSION = /^\/[A-Za-z0-9_-]{43}$/;
 const started = new Set();
 
 async function applications() {
@@ -62,7 +65,8 @@ try {
   const apps = await applications();
   const icons = apps.map(icon);
   bar.append(...icons);
-  apps.forEach((app, i) => keptWindows(app) && launch(app, icons[i]));
+  const guest = SHARED_SESSION.test(location.pathname) && location.hash.length > 1;
+  apps.forEach((app, i) => (guest || keptWindows(app)) && launch(app, icons[i]));
 } catch (error) {
   bar.textContent = String(error);
 }

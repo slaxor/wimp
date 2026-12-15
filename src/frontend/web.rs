@@ -26,7 +26,12 @@ use winit::event_loop::{EventLoop, EventLoopProxy};
 use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys, WindowExtWebSys};
 use winit::window::{Window, WindowAttributes};
 
-use super::Launch;
+#[path = "web_share.rs"]
+mod share;
+
+pub use share::{Link, connect, nonce, owner, role, share_status};
+
+use super::Wake;
 use super::session::Place;
 use crate::clipboard::Clipboard;
 use crate::store::{self, Shared};
@@ -59,7 +64,7 @@ pub const KEEPS_SESSION: bool = true;
 /// desktop page its icon can open a new one.
 pub const RUNS_WITHOUT_WINDOWS: bool = true;
 
-pub fn run<A: ApplicationHandler<Launch> + 'static>(
+pub fn run<A: ApplicationHandler<Wake> + 'static>(
     app_name: &str,
     app: A,
 ) -> Result<Option<A>, EventLoopError> {
@@ -70,7 +75,9 @@ pub fn run<A: ApplicationHandler<Launch> + 'static>(
         report(&format!("page: {e:?}"));
     }
     let event_loop = EventLoop::with_user_event().build()?;
-    if let Err(e) = listen_for_launch(app_name, event_loop.create_proxy()) {
+    let woken = listen_for_launch(app_name, event_loop.create_proxy())
+        .and_then(|()| share::wake_with(event_loop.create_proxy()));
+    if let Err(e) = woken {
         report(&format!("page: {e:?}"));
     }
     event_loop.spawn_app(app);
@@ -79,12 +86,12 @@ pub fn run<A: ApplicationHandler<Launch> + 'static>(
 
 /// A desktop page asks a running application for a new window with a
 /// `wimp-launch` event on the document, naming the application.
-fn listen_for_launch(app_name: &str, proxy: EventLoopProxy<Launch>) -> Result<(), JsValue> {
+fn listen_for_launch(app_name: &str, proxy: EventLoopProxy<Wake>) -> Result<(), JsValue> {
     let document = document().ok_or("no document")?;
     let name = app_name.to_owned();
     listen(&document, LAUNCH_EVENT, move |event: CustomEvent| {
         if event.detail().as_string().as_deref() == Some(name.as_str())
-            && proxy.send_event(Launch).is_err()
+            && proxy.send_event(Wake::Launch).is_err()
         {
             report(&format!("{name} has stopped"));
         }
@@ -118,8 +125,9 @@ pub fn place(window: &Window) {
 /// stack too.
 pub fn place_at(window: &Window, place: Place) {
     window.set_outer_position(LogicalPosition::new(place.x, place.y));
-    if let Some(canvas) = window.canvas() {
-        set_z(&canvas, place.z);
+    match (place.z, window.canvas()) {
+        (Some(z), Some(canvas)) => set_z(&canvas, z),
+        _ => raise(window),
     }
 }
 
@@ -253,6 +261,7 @@ fn add_bar() -> Result<(), JsValue> {
     add_uploads(&document, &bar, &status)?;
     bar.append_with_node_1(&status)?;
     add_shared_form(&document, &bar, &status)?;
+    share::add_share(&document, &bar)?;
     for file in crate::crash::pending() {
         add_crash_report(&document, &bar, file)?;
     }

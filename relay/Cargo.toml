@@ -1,0 +1,16 @@
+[package]
+name = "wimp-relay"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Relay for shared wimp sessions: passes sealed messages between a host and its guests, keeps nothing"
+
+[dependencies]
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
+tower-http = { version = "0.7.1", features = ["fs"] }
+wimp = { version = "0.2.0", path = ".." }
+
+[dev-dependencies]
+futures-util = "0.3.34"
+tokio-tungstenite = "0.30.0"

@@ -154,6 +154,7 @@ pub mod menu;
 pub mod menus;
 pub mod palette;
 pub mod popups;
+pub mod share;
 pub mod snapshot;
 pub mod store;
 

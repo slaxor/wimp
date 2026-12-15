@@ -1,5 +1,6 @@
 test:
     cargo test --all-features
+    cargo test --package wimp-relay
 
 doc:
     cargo doc --all-features --no-deps --open
@@ -13,13 +14,14 @@ demo-web:
     scripts/web.sh --example demo
     python3 -m http.server --directory target/web
 
-# The desktop with the demo on its icon bar, on http://localhost:8000.
+# The desktop with the demo on its icon bar, on http://localhost:8080,
+# with a relay for shared sessions.
 desktop:
     scripts/web.sh --example demo
     rm -rf target/desktop
     cp -r desktop target/desktop
     cp -r target/web target/desktop/wimp-demo
-    python3 -m http.server --directory target/desktop
+    LISTEN=127.0.0.1:8080 cargo run --package wimp-relay -- --site target/desktop
 
 fmt:
     cargo fmt --all
@@ -27,6 +29,7 @@ fmt:
 lint:
     cargo clippy --all-targets -- -D warnings
     cargo clippy --all-targets --all-features -- -D warnings
+    cargo clippy --package wimp-relay --all-targets -- -D warnings
 
 fix:
     cargo clippy --all-targets --all-features --fix --allow-dirty

@@ -167,6 +167,15 @@ pub trait View: Sized {
     fn snapshot(&self) -> Option<Vec<u8>> {
         None
     }
+
+    /// Takes in `snapshot`, this window changed elsewhere in a shared
+    /// session, keeping what is the window's own: its file, the caret,
+    /// scrolling, as far as they still make sense. False, the default,
+    /// if it cannot: the window then shows a view the application's
+    /// `restore` makes from the snapshot.
+    fn absorb(&mut self, _snapshot: &[u8]) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

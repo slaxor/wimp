@@ -38,6 +38,7 @@ module starts with an example that runs as a test.
 | `dialog`, `button`, `field`, `filepicker` | A box with buttons, buttons alone, a text field with a caret, Open and Save |
 | `crash` (feature `winit`) | A window offering to send a report when the program panics |
 | `store`, `filetype`, `clipboard`, `time` | Files, `,xxx` filetypes, clipboard and clock, natively and in the browser |
+| `snapshot`, `share` | Windows kept across reloads, sessions shared with others |
 
 ## In the browser
 
@@ -70,6 +71,29 @@ they share local storage, the clipboard and the shared space, and their
 windows stack among each other. `just desktop` tries it with the demo;
 the CI pushes the page as `ghcr.io/<owner>/desktop-web` on a version
 tag, with `apps.json` meant to come from the deployment.
+
+### Shared sessions
+
+On a desktop page, Share in the bar shows a link,
+`https://<host>/<id>#<key>`. Whoever opens it sees the owner's windows
+of every application started with `run_restoring` and can edit them,
+while the owner's page is open; Stop sharing ends it, New link ends it
+for everyone who has the old link.
+
+The owner's browser stays the authority and the only place the data
+lives: it takes in the guests' edits in the order they arrive (whole
+documents for now, the later edit wins) and sends every window as it
+then is to all guests. Guests keep nothing when the session ends. All
+of it is sealed with AES-256-GCM under the key in the link's fragment,
+which browsers never send to a server.
+
+In between is `relay/`, a small server (`wimp-relay`): a WebSocket per
+session and application at `/relay/<id>/<app>`, passing sealed frames
+between host and guests. It stores nothing, logs no ids, and lets the
+guests go when the host leaves; a host proves itself with the secret
+whose hash is the id. It goes behind the same host as the desktop page
+(an Ingress path `/relay/`); `just desktop` runs it with the page.
+The CI pushes it as `ghcr.io/<owner>/wimp-relay` on a version tag.
 
 ### Shared space
 

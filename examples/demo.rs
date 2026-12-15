@@ -185,7 +185,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         clipboard: frontend::system_clipboard(),
     });
     let fresh = vec![Demo::new(Rc::clone(&kit))];
-    frontend::run_restoring(APP, WINDOW_SIZE, fresh, |bytes| {
+    frontend::run_restoring(APP, WINDOW_SIZE, fresh, move |bytes| {
         Demo::restore(bytes, Rc::clone(&kit))
     })
 }
@@ -696,6 +696,20 @@ impl View for Demo {
 
     fn new_window(&mut self) -> Option<Demo> {
         Some(Demo::new(Rc::clone(&self.kit)))
+    }
+
+    fn absorb(&mut self, snapshot: &[u8]) -> bool {
+        let Some(text) = Document::parse(snapshot).and_then(|d| String::from_utf8(d.bytes).ok())
+        else {
+            return false;
+        };
+        let lines: Vec<String> = text.lines().map(String::from).collect();
+        if lines != self.lines {
+            self.lines = lines;
+            self.modified = true;
+            self.top = self.top.min(self.lines.len().saturating_sub(1));
+        }
+        true
     }
 
     fn snapshot(&self) -> Option<Vec<u8>> {

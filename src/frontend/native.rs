@@ -9,14 +9,14 @@ use winit::error::EventLoopError;
 use winit::event_loop::EventLoop;
 use winit::window::{Window, WindowAttributes};
 
-use super::Launch;
 use super::session::Place;
+use super::{Role, Wake};
 use crate::clipboard::{Clipboard, Memory};
 
 /// Whether the application runs on after its last window closed.
 pub const RUNS_WITHOUT_WINDOWS: bool = false;
 
-pub fn run<A: ApplicationHandler<Launch> + 'static>(
+pub fn run<A: ApplicationHandler<Wake> + 'static>(
     _app_name: &str,
     mut app: A,
 ) -> Result<Option<A>, EventLoopError> {
@@ -49,6 +49,41 @@ pub fn load_session(_key: &str) -> Option<String> {
 
 /// Nothing is kept natively.
 pub fn save_session(_key: &str, _text: &str) {}
+
+/// Natively windows are not shared.
+pub fn role() -> Role {
+    Role::Alone
+}
+
+/// Natively nobody shares.
+pub fn owner() -> Option<crate::share::Owner> {
+    None
+}
+
+/// Natively there is no session to tell about.
+pub fn share_status(_app: &str, _standing: &str) {}
+
+/// A connection to the relay, which natively there never is.
+pub struct Link;
+
+impl Link {
+    pub fn send(&self, _data: &[u8]) {}
+}
+
+/// Natively there is no relay to connect to.
+pub fn connect(
+    _app: &str,
+    _id: &str,
+    _proof: Option<String>,
+    _number: u64,
+) -> Result<Link, String> {
+    Err("sharing needs the browser".into())
+}
+
+/// Never called: natively nothing is sealed, as nothing is shared.
+pub fn nonce() -> [u8; 12] {
+    unreachable!("natively nothing is shared")
+}
 
 /// Takes a closed window off the screen: dropping it does.
 pub fn remove(_window: &Window) {}

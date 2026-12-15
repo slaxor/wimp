@@ -32,6 +32,8 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - run: cargo test --all-features --locked
+      - run: cargo clippy --package wimp-relay --all-targets --locked -- -D warnings
+      - run: cargo test --package wimp-relay --locked
 
   web:
     runs-on: ubuntu-latest
@@ -68,4 +70,24 @@ jobs:
         run: |
           crane auth login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin <<< "${GITHUB_TOKEN}"
           image/push.sh desktop "ghcr.io/${GITHUB_REPOSITORY_OWNER}/desktop-web" \
+            "${GITHUB_REF_NAME#v}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+
+  # The relay of shared sessions (relay/) as ghcr.io/<owner>/wimp-relay,
+  # on a version tag.
+  relay:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl && rustup default stable
+      - run: go install github.com/google/go-containerregistry/cmd/crane@v0.20.2 && echo "${HOME}/go/bin" >> "${GITHUB_PATH}"
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          crane auth login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin <<< "${GITHUB_TOKEN}"
+          relay/push.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER}/wimp-relay" \
             "${GITHUB_REF_NAME#v}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"

@@ -15,6 +15,7 @@ mod keys;
 mod platform;
 mod resize;
 mod session;
+mod sharing;
 #[cfg_attr(not(unix), path = "sway_none.rs")]
 mod sway;
 mod windows;
@@ -37,11 +38,50 @@ use crate::palette::BLACK;
 use crate::store;
 use resize::MIN_SIZE;
 use session::Session;
-use windows::Windows;
+use windows::{Restore, Windows};
 
-/// Asks the application for a new window (see [`View::new_window`]).
-#[derive(Clone, Copy, Debug)]
-struct Launch;
+/// What wakes the event loop besides the windows.
+#[derive(Debug)]
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    expect(dead_code, reason = "only the page wakes the event loop")
+)]
+enum Wake {
+    /// The desktop asks for a new window (see [`View::new_window`]).
+    Launch,
+    /// The page's Share controls: sharing started or stopped.
+    Share(bool),
+    /// News from the relay connection with this number.
+    Net(u64, Net),
+}
+
+/// What a connection to the relay reports.
+#[derive(Debug)]
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    expect(dead_code, reason = "only the browser connects to a relay")
+)]
+enum Net {
+    Open,
+    Data(Vec<u8>),
+    Joined,
+    Left,
+    Closed,
+}
+
+/// This browser's part in a shared session.
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    expect(dead_code, reason = "only a browser can be a guest")
+)]
+enum Role {
+    /// Not shared: natively, or the owner has not pressed Share.
+    Alone,
+    /// Shows its windows to guests.
+    Owner(crate::share::Owner),
+    /// Shows the windows of another browser's.
+    Guest(crate::share::Guest),
+}
 
 /// Opens a window of `size` logical pixels for each of `views` and runs
 /// them until the last one closes. `app` names the program to the window
@@ -73,15 +113,20 @@ pub fn run<V: View + 'static>(
     views: Vec<V>,
 ) -> Result<(), Box<dyn Error>> {
     let views = views.into_iter().map(|v| (v, None)).collect();
-    start(app, Windows::new(app, size, views, None))
+    start(app, Windows::new(app, size, views))
 }
 
-/// [`run`], with windows that come back after the page reloads. In the
-/// browser what each view's [`View::snapshot`] gives is kept in local
-/// storage while the application runs, a second after a change; on the
-/// next start `restore` turns each snapshot into a view again, opened
-/// where its window was. `views` open only if no window comes back.
-/// Natively this is [`run`].
+/// [`run`], with windows that come back after the page reloads and can
+/// be shared. In the browser what each view's [`View::snapshot`] gives
+/// is kept in local storage while the application runs, a second after a
+/// change; on the next start `restore` turns each snapshot into a view
+/// again, opened where its window was. `views` open only if no window
+/// comes back.
+///
+/// The page's Share button shows the windows to guests through the
+/// relay (see [`crate::share`]); on a guest's page, a session link,
+/// `restore` makes the owner's windows and nothing is kept. Natively
+/// this is [`run`].
 ///
 /// ```no_run
 /// # use wimp::app::{Action, View};
@@ -109,10 +154,16 @@ pub fn run_restoring<V: View + 'static>(
     app: &str,
     size: (u32, u32),
     views: Vec<V>,
-    mut restore: impl FnMut(&[u8]) -> Option<V>,
+    restore: impl FnMut(&[u8]) -> Option<V> + 'static,
 ) -> Result<(), Box<dyn Error>> {
     if !platform::KEEPS_SESSION {
         return run(app, size, views);
+    }
+    let mut restore: Restore<V> = Box::new(restore);
+    let role = platform::role();
+    if matches!(role, Role::Guest(_)) {
+        let windows = Windows::new(app, size, Vec::new()).keeping(None, role, restore);
+        return start(app, windows);
     }
     let (session, kept) = Session::load(app);
     let restored: Vec<_> = kept
@@ -124,7 +175,8 @@ pub fn run_restoring<V: View + 'static>(
     } else {
         restored
     };
-    start(app, Windows::new(app, size, views, Some(session)))
+    let windows = Windows::new(app, size, views).keeping(Some(session), role, restore);
+    start(app, windows)
 }
 
 fn start<V: View + 'static>(app: &str, windows: Windows<V>) -> Result<(), Box<dyn Error>> {

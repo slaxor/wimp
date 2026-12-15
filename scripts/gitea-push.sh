@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # Pushes an image to the container registry of the Gitea the workflow
-# runs on, as <owner>/<name>:<version of the tag>, with one of the push
-# scripts (image/push.sh for a page, relay/push.sh for the relay). Logs
-# in with REGISTRY_TOKEN (a token that may write packages) in a docker
-# config of its own, gone afterwards. Uses GITHUB_SERVER_URL,
-# GITHUB_REPOSITORY_OWNER, GITHUB_REPOSITORY and GITHUB_REF_NAME.
+# runs on, with one of the push scripts (image/push.sh for a page,
+# relay/push.sh for the relay): as <owner>/<name>:1.2.3 and :latest for
+# the tag v1.2.3, as <owner>/<name>:<branch> for a branch, which the
+# testing deployment follows. Logs in with REGISTRY_TOKEN (a token that
+# may write packages) in a docker config of its own, gone afterwards.
+# Uses GITHUB_SERVER_URL, GITHUB_REPOSITORY_OWNER, GITHUB_REPOSITORY,
+# GITHUB_REF and GITHUB_REF_NAME.
 #
 #   gitea-push.sh <name> <push script> [<its arguments before the image>...]
 #   gitea-push.sh drawplus-web wimp/image/push.sh target/web
@@ -22,18 +24,26 @@ log_in() {
     --password-stdin <<< "${REGISTRY_TOKEN:?a token that may write packages}"
 }
 
+is_release() {
+  [[ "${GITHUB_REF:?}" == refs/tags/v* ]]
+}
+
 main() {
   [[ $# -ge 2 ]] || usage
-  local name="$1" push="$2" registry version source
+  local name="$1" push="$2" registry image version source
   shift 2
   registry="${GITHUB_SERVER_URL#https://}"
+  image="${registry}/${GITHUB_REPOSITORY_OWNER}/${name}"
   version="${GITHUB_REF_NAME#v}"
   source="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
   DOCKER_CONFIG="$(mktemp -d)"
   export DOCKER_CONFIG
   trap 'rm -rf "${DOCKER_CONFIG}"' EXIT
   log_in "${registry}"
-  bash "${push}" "$@" "${registry}/${GITHUB_REPOSITORY_OWNER}/${name}" "${version}" "${source}"
+  bash "${push}" "$@" "${image}" "${version}" "${source}"
+  if is_release; then
+    crane tag "${image}:${version}" latest
+  fi
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

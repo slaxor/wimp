@@ -10,6 +10,11 @@
 # Other architectures are cross-built with cargo-zigbuild, against glibc
 # 2.39. CRASH_REPORTS_* in the environment go into every build.
 #
+# The version is the newest v* tag's, as `git describe` has it: 1.2.3 on
+# the tag, 1.2.3-4-gabc1234 four commits after it (a semver prerelease,
+# which every package format takes). The checkout needs its history and
+# tags for that.
+#
 # The application describes itself in packaging/release.env (bash):
 #
 #   app=drawplus                    the binary and the packages
@@ -22,9 +27,10 @@
 #   recommends=(lilypond)           optional
 #
 # and provides packaging/<app>.desktop, optionally packaging/<app>.xml
-# (shared-mime-info) for its file types.
+# (shared-mime-info) for its file types. The packages' license is the
+# Cargo package's.
 #
-#   release.sh <version>
+#   release.sh
 set -euo pipefail
 
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -36,8 +42,15 @@ readonly windows_target=x86_64-pc-windows-gnu
 readonly out=dist
 
 usage() {
-  echo "usage: ${0##*/} <version>" >&2
+  echo "usage: ${0##*/}" >&2
   exit 2
+}
+
+# 1.2.3 on the tag v1.2.3, 1.2.3-4-gabc1234 four commits later.
+version_from_git() {
+  local described
+  described="$(git describe --tags --match 'v[0-9]*')"
+  echo "${described#v}"
 }
 
 # Reads packaging/release.env; what it may leave out is empty.
@@ -48,6 +61,12 @@ read_description() {
   source packaging/release.env
   : "${app:?packaging/release.env names no app}" "${package:?}" "${description:?}"
   : "${section:?}" "${homepage:?}" "${docs[0]:?}"
+}
+
+# The license field of the Cargo package, e.g. GPL-3.0-only.
+cargo_license() {
+  cargo metadata --no-deps --format-version 1 --locked \
+    | jq -r --arg package "${package}" '.packages[] | select(.name == $package) | .license'
 }
 
 build() {
@@ -95,7 +114,7 @@ nfpm_config() {
   echo "maintainer: ${maintainer}"
   echo "description: ${description}"
   echo "homepage: ${homepage}"
-  echo "license: GPL-3.0-only"
+  echo "license: $(cargo_license)"
   yaml_list "" depends libwayland-client0 libxkbcommon0 libx11-6 libxcursor1 libxi6 libxrandr2 "${depends[@]}"
   yaml_list "" recommends "${recommends[@]}"
   echo "archlinux:"
@@ -179,8 +198,9 @@ web_page() {
 }
 
 main() {
-  [[ $# -eq 1 ]] || usage
-  local version="${1#v}" pair
+  [[ $# -eq 0 ]] || usage
+  local version pair
+  version="$(version_from_git)"
   read_description
   rm -rf "${out}"
   mkdir -p "${out}"

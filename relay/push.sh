@@ -39,7 +39,6 @@ main() {
     --new_tag "${image}:${version}"
   crane mutate "${image}:${version}" --entrypoint /wimp-relay --env LISTEN=0.0.0.0:8080 \
     "${labels[@]}" --tag "${image}:${version}"
-  crane tag "${image}:${version}" latest
   rm "${tarball}"
 }
 

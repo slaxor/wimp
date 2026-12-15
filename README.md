@@ -73,11 +73,13 @@ a version tag, with `apps.json` meant to come from the deployment.
 
 ### Releases
 
-An application's CI on a version tag builds everything with wimp's
-scripts, found through Cargo, in the ci shell of its flake (which takes
-the tools from wimp's: `wimp.lib.ciPackages pkgs`):
+An application's CI builds everything a release has on every push to
+master, so that the pipeline is tried before a tag, and publishes it on
+a version tag. With wimp's scripts, found through Cargo, in the ci shell
+of its flake (which takes the tools from wimp's:
+`wimp.lib.ciPackages pkgs`):
 
-- `scripts/release.sh <version>` puts into `dist/` archives for Linux
+- `scripts/release.sh` puts into `dist/` archives for Linux
   (x86_64, aarch64) and Windows, .deb, .rpm and Arch packages, a
   Windows installer, the web page and SHA256SUMS. The application
   describes itself in `packaging/release.env`; the script's header
@@ -85,11 +87,14 @@ the tools from wimp's: `wimp.lib.ciPackages pkgs`):
 - `scripts/gitea-release.sh <tag> dist/*` puts them on the Gitea
   release of the tag.
 - `scripts/gitea-push.sh <app>-web <wimp>/image/push.sh target/web`
-  pushes the page as an image to Gitea's registry.
+  pushes the page as an image to Gitea's registry: as the version and
+  `latest` for a tag, as `:master` for master.
+- `scripts/testing-rollout.sh <app>` restarts the application in the
+  testing deployment, which follows `:master`.
 
 ```yaml
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push'
     needs: [test]
     runs-on: nix
     env:
@@ -101,17 +106,26 @@ the tools from wimp's: `wimp.lib.ciPackages pkgs`):
       REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: |
           wimp="$(cargo metadata --format-version 1 --locked \
             | jq -r '.packages[] | select(.name == "wimp") | .manifest_path')"
           echo "WIMP=${wimp%/Cargo.toml}" >> "${GITHUB_ENV}"
-      - run: bash "${WIMP}/scripts/release.sh" "${GITHUB_REF_NAME}"
-      - run: bash "${WIMP}/scripts/gitea-release.sh" "${GITHUB_REF_NAME}" dist/*
+      - run: bash "${WIMP}/scripts/release.sh"
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: bash "${WIMP}/scripts/gitea-release.sh" "${GITHUB_REF_NAME}" dist/*
       - run: bash "${WIMP}/scripts/gitea-push.sh" <app>-web "${WIMP}/image/push.sh" target/web
+      - if: github.ref == 'refs/heads/master'
+        run: bash "${WIMP}/scripts/testing-rollout.sh" <app>
+        env:
+          TESTING_KUBECONFIG: ${{ secrets.TESTING_KUBECONFIG }}
 ```
 
 `REGISTRY_TOKEN` is a token that may write packages, a secret like
 `CRASH_REPORTS_SECRET`; the job's own token may only write releases.
+`TESTING_KUBECONFIG` is a kubeconfig for the testing namespace whose
+account may only restart deployments there.
 
 ### Shared sessions
 

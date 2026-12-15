@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# Restarts deployments of the testing environment, so that their pods
+# pull the image of the branch again (they do with imagePullPolicy
+# Always). TESTING_KUBECONFIG holds a kubeconfig whose context names the
+# namespace and whose account may only restart deployments there.
+#
+#   testing-rollout.sh <deployment>...
+set -euo pipefail
+
+usage() {
+  echo "usage: ${0##*/} <deployment>..." >&2
+  exit 2
+}
+
+restart_deployments() {
+  local kubeconfig="$1" deployment
+  shift
+  for deployment in "$@"; do
+    kubectl --kubeconfig "${kubeconfig}" rollout restart "deployment/${deployment}"
+  done
+}
+
+main() {
+  [[ $# -gt 0 ]] || usage
+  local kubeconfig
+  kubeconfig="$(mktemp)"
+  # shellcheck disable=SC2154
+  trap 'rm -f "${kubeconfig}"' EXIT
+  printf '%s\n' "${TESTING_KUBECONFIG:?a kubeconfig for the testing namespace}" > "${kubeconfig}"
+  restart_deployments "${kubeconfig}" "$@"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

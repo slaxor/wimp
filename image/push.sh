@@ -53,7 +53,6 @@ main() {
     --new_tag "${image}:${version}"
   crane mutate "${image}:${version}" --env CONNECT_SRC= "${labels[@]}" \
     --tag "${image}:${version}"
-  crane tag "${image}:${version}" latest
   rm "${tarball}"
 }
 

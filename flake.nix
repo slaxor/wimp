@@ -35,8 +35,8 @@
           doCheck = false;
         };
       # What the CI of wimp and of its applications runs besides cargo:
-      # scripts/release.sh, gitea-release.sh, gitea-push.sh and the push
-      # scripts.
+      # scripts/release.sh, gitea-release.sh, gitea-push.sh,
+      # testing-rollout.sh and the push scripts.
       ciPackages = pkgs: [
         (cargoZigbuild pkgs)
         pkgs.zig
@@ -46,6 +46,7 @@
         pkgs.curl
         pkgs.jq
         pkgs.crane
+        pkgs.kubectl
       ];
       rust = pkgs.rust-bin.stable.latest.default.override {
         extensions = [

@@ -170,6 +170,3 @@ just lint
 just test
 ```
 
-## License
-
-GPLv3, see [LICENSE](./LICENSE).

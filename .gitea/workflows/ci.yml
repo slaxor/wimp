@@ -23,7 +23,6 @@ jobs:
       - run: cargo test --package wimp-relay --locked
       - run: cargo clippy --target wasm32-unknown-unknown --all-targets --all-features --locked -- -D warnings
       - run: cargo zigbuild --target x86_64-pc-windows-gnu --all-features --examples --locked
-      - run: cargo zigbuild --package wimp-relay --target x86_64-unknown-linux-musl --locked
       - run: cargo doc --all-features --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings

@@ -10,11 +10,6 @@
 # Other architectures are cross-built with cargo-zigbuild, against glibc
 # 2.39. CRASH_REPORTS_* in the environment go into every build.
 #
-# The version is the newest v* tag's, as `git describe` has it: 1.2.3 on
-# the tag, 1.2.3-4-gabc1234 four commits after it (a semver prerelease,
-# which every package format takes). The checkout needs its history and
-# tags for that.
-#
 # The application describes itself in packaging/release.env (bash):
 #
 #   app=drawplus                    the binary and the packages
@@ -29,7 +24,7 @@
 # and provides packaging/<app>.desktop, optionally packaging/<app>.xml
 # (shared-mime-info) for its file types.
 #
-#   release.sh
+#   release.sh <version>
 set -euo pipefail
 
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,15 +36,8 @@ readonly windows_target=x86_64-pc-windows-gnu
 readonly out=dist
 
 usage() {
-  echo "usage: ${0##*/}" >&2
+  echo "usage: ${0##*/} <version>" >&2
   exit 2
-}
-
-# 1.2.3 on the tag v1.2.3, 1.2.3-4-gabc1234 four commits later.
-version_from_git() {
-  local described
-  described="$(git describe --tags --match 'v[0-9]*')"
-  echo "${described#v}"
 }
 
 # Reads packaging/release.env; what it may leave out is empty.
@@ -135,7 +123,7 @@ nfpm_config() {
 
 linux_packages() {
   local version="$1" pair format
-  nfpm_config > target/nfpm.yaml
+  nfpm_config >target/nfpm.yaml
   mkdir -p staged
   for pair in "${linux_targets[@]}"; do
     cp "$(binary "${pair%%:*}")" "staged/${app}"
@@ -152,7 +140,7 @@ windows_installer() {
   rm -rf "${stage}"
   mkdir -p "${stage}"
   cp "$(binary "${windows_target}")" "${docs[@]}" "${stage}/"
-  cat > target/installer.nsi <<'NSI'
+  cat >target/installer.nsi <<'NSI'
 Unicode true
 Name "${APP} ${VERSION}"
 OutFile "${OUT}/${APP}-${VERSION}-windows-x64-setup.exe"
@@ -191,9 +179,8 @@ web_page() {
 }
 
 main() {
-  [[ $# -eq 0 ]] || usage
-  local version pair
-  version="$(version_from_git)"
+  [[ $# -eq 1 ]] || usage
+  local version="${1#v}" pair
   read_description
   rm -rf "${out}"
   mkdir -p "${out}"
@@ -206,7 +193,7 @@ main() {
   linux_packages "${version}"
   windows_installer "${version}"
   web_page "${version}"
-  (cd "${out}" && sha256sum -- * > SHA256SUMS)
+  (cd "${out}" && sha256sum -- * >SHA256SUMS)
   ls -l "${out}"
 }
 

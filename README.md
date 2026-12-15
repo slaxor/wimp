@@ -1,8 +1,8 @@
 # wimp
 
 A RISC OS look-and-feel toolkit for small Rust applications, shared by
-[zap](https://github.com/slaxor/zap),
-[drawplus](https://github.com/slaxor/drawplus) and stich. Applications
+[zap](https://git.int.m11s.de/slaxor/zap),
+[drawplus](https://git.int.m11s.de/slaxor/drawplus) and stich. Applications
 draw everything in software into a `0x00RRGGBB` buffer; wimp provides
 the window furniture, menus, dialogue boxes, a file picker and, with
 the `winit` feature, the windows themselves, natively and in the
@@ -12,7 +12,7 @@ browser.
 shortcuts, help in the status line](assets/demo.png)
 
 ```toml
-wimp = { git = "https://github.com/slaxor/wimp", features = ["winit"] }
+wimp = { git = "https://git.int.m11s.de/slaxor/wimp", features = ["winit"] }
 ```
 
 ## Getting started

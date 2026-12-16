@@ -23,7 +23,10 @@ restart_deployments() {
 
 main() {
   [[ $# -gt 0 ]] || usage
-  local kubeconfig
+  if [[ -z "${TESTING_KUBECONFIG:-}" ]]; then
+    echo "${0##*/}: no TESTING_KUBECONFIG, testing not restarted" >&2
+    return
+  fi
   kubeconfig="$(mktemp)"
   # shellcheck disable=SC2154
   trap 'rm -f "${kubeconfig}"' EXIT

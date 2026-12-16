@@ -110,8 +110,8 @@ pub fn current_dir() -> Option<PathBuf> {
 }
 
 /// Hands the saved file at `path` to the user: in the browser as a
-/// download. Natively it already is where the user keeps files, so
-/// nothing happens.
+/// download. Natively, and in the browser's shared space, it already is
+/// where the user keeps files, so nothing happens.
 pub fn download(path: impl AsRef<Path>) -> io::Result<()> {
     backend::download(path.as_ref())
 }

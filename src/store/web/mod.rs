@@ -79,7 +79,12 @@ pub fn current_dir() -> Option<PathBuf> {
     home()
 }
 
+/// A file in the shared space is already kept off the page, like a
+/// native one: only local storage's files are downloaded.
 pub fn download(path: &Path) -> io::Result<()> {
+    if path.starts_with(Shared::MOUNT) {
+        return Ok(());
+    }
     let url = blob_url(path, "application/octet-stream")?;
     let link: HtmlAnchorElement = document()?
         .create_element("a")

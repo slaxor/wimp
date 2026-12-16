@@ -519,33 +519,69 @@ fn import(files: Option<FileList>, dir: &Path, status: Option<&HtmlElement>) {
     let Some(files) = files else { return };
     let files: Vec<File> = (0..files.length()).filter_map(|i| files.get(i)).collect();
     let left = Rc::new(std::cell::Cell::new(files.len()));
+    let problems = Rc::new(RefCell::new(Vec::new()));
+    let largest = store::largest_file(dir);
     for file in files {
         let path = dir.join(file.name());
         let (status, left, dir) = (status.cloned(), Rc::clone(&left), dir.to_owned());
+        let problems = Rc::clone(&problems);
         let stored = move |outcome: Result<String, String>| {
             match (&status, outcome) {
                 (Some(status), Ok(message) | Err(message)) => {
                     status.set_text_content(Some(&message));
                 }
-                (None, Err(message)) => report(&message),
+                (None, Err(message)) => problems.borrow_mut().push(message),
                 (None, Ok(_)) => {}
             }
             left.set(left.get() - 1);
             if left.get() == 0 {
-                arrived(dir);
+                arrived(dir, problems.take());
             }
         };
+        let size = file.size() as u64;
+        if let Err(message) = store::fits(&file.name(), size, largest) {
+            stored(Err(message));
+            continue;
+        }
+        if store::backend::is_shared(&path) && size > store::multipart::ONE_REQUEST {
+            let modified = file.last_modified() as u64;
+            let shown = path.clone();
+            let progress = throttled(move |done, total| uploading(shown.clone(), done, total));
+            store::backend::transfer::send(file.into(), modified, &path, progress, stored);
+            continue;
+        }
         if let Err(e) = read_into(file, path, stored) {
             report(&format!("{e:?}"));
         }
     }
 }
 
-/// Tells the event loop that files arrived in `dir`.
-fn arrived(dir: PathBuf) {
+/// Tells the event loop how much of the file to `path` is uploaded.
+fn uploading(path: PathBuf, done: u64, total: u64) {
     WAKER.with_borrow(|waker| {
         if let Some(waker) = waker {
-            let _ = waker.send_event(Wake::Arrived(dir));
+            let _ = waker.send_event(Wake::Uploading(path, done, total));
+        }
+    });
+}
+
+/// `report`, called at most once a second, and always for the end.
+fn throttled(report: impl Fn(u64, u64) + 'static) -> impl Fn(u64, u64) + 'static {
+    let last = std::cell::Cell::new(0.0);
+    move |done, total| {
+        let now = js_sys::Date::now();
+        if done >= total || now - last.get() >= 1000.0 {
+            last.set(now);
+            report(done, total);
+        }
+    }
+}
+
+/// Tells the event loop that files arrived in `dir`, and which did not.
+fn arrived(dir: PathBuf, problems: Vec<String>) {
+    WAKER.with_borrow(|waker| {
+        if let Some(waker) = waker {
+            let _ = waker.send_event(Wake::Arrived(dir, problems));
         }
     });
 }

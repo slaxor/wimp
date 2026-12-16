@@ -13,6 +13,7 @@ use crate::store::{self, Entry};
 
 const FILE: &str = "wimp:file:";
 const DIR: &str = "wimp:dir:";
+const NOTE: &str = "wimp:note:";
 pub const HOME: &str = "/home";
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
@@ -62,6 +63,42 @@ pub fn remove_dir(path: &Path) -> io::Result<()> {
         return Err(io::ErrorKind::DirectoryNotEmpty.into());
     }
     storage()?.remove_item(&key(DIR, path)).map_err(js_error)
+}
+
+/// A note kept in local storage beside the files, e.g. an unfinished
+/// upload: none of the store's files or directories.
+pub fn note(name: &str) -> Option<String> {
+    storage()
+        .ok()?
+        .get_item(&format!("{NOTE}{name}"))
+        .ok()
+        .flatten()
+}
+
+pub fn keep_note(name: &str, text: &str) -> io::Result<()> {
+    storage()?
+        .set_item(&format!("{NOTE}{name}"), text)
+        .map_err(|_| io::Error::new(io::ErrorKind::StorageFull, "browser storage full"))
+}
+
+pub fn drop_note(name: &str) {
+    if let Ok(storage) = storage() {
+        let _ = storage.remove_item(&format!("{NOTE}{name}"));
+    }
+}
+
+/// The texts of the notes whose names start with `prefix`.
+pub fn notes(prefix: &str) -> Vec<String> {
+    let Ok(storage) = storage() else {
+        return Vec::new();
+    };
+    let wanted = format!("{NOTE}{prefix}");
+    let count = storage.length().unwrap_or(0);
+    (0..count)
+        .filter_map(|i| storage.key(i).ok().flatten())
+        .filter(|key| key.starts_with(&wanted))
+        .filter_map(|key| storage.get_item(&key).ok().flatten())
+        .collect()
 }
 
 pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {

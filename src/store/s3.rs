@@ -88,7 +88,7 @@ pub fn next_token(xml: &str) -> Option<String> {
 
 /// The texts of all `<tag>` elements, entities decoded. Enough XML for
 /// S3's answers, which do not nest an element in one of its own name.
-fn values(xml: &str, tag: &str) -> Vec<String> {
+pub(crate) fn values(xml: &str, tag: &str) -> Vec<String> {
     let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
     let mut found = Vec::new();
     let mut rest = xml;
@@ -99,6 +99,13 @@ fn values(xml: &str, tag: &str) -> Vec<String> {
         rest = &after[end + close.len()..];
     }
     found
+}
+
+/// `text` as XML element content.
+pub(crate) fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn unescape(text: &str) -> String {

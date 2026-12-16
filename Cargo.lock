@@ -2589,6 +2589,7 @@ dependencies = [
  "softbuffer",
  "ureq",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
  "web-time",
  "winit",

@@ -51,9 +51,12 @@ enum Wake {
     Launch,
     /// Another application asks to open a file (see [`View::open_file`]).
     Open(PathBuf),
+    /// So many bytes of the file uploaded to this path, of so many (see
+    /// [`View::uploading`]).
+    Uploading(PathBuf, u64, u64),
     /// Uploaded files are stored in this directory (see
-    /// [`View::files_arrived`]).
-    Arrived(PathBuf),
+    /// [`View::files_arrived`]), but for those the messages are about.
+    Arrived(PathBuf, Vec<String>),
     /// The page's Share controls: sharing started or stopped.
     Share(bool),
     /// News from the relay connection with this number.

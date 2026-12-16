@@ -3,6 +3,7 @@
 
 mod local;
 mod shared;
+pub(crate) mod transfer;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,46 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
         Some((space, key)) => space.get(&key),
         None => local::read(path),
     }
+}
+
+/// Local storage holds about 5 MB for the whole page, at a character a
+/// byte; larger files never fit.
+const LOCAL_LARGEST: u64 = 5 * 1024 * 1024;
+/// Files to the shared space go in parts (see [`transfer`]): S3 takes up
+/// to 5 TiB.
+const SHARED_LARGEST: u64 = 5 * 1024 * 1024 * 1024 * 1024;
+
+/// The largest file that can be stored in `dir`, in bytes.
+pub fn largest_file(dir: &Path) -> u64 {
+    match shared::at(dir) {
+        Some(_) => SHARED_LARGEST,
+        None => LOCAL_LARGEST,
+    }
+}
+
+/// Whether `path` is in the shared space.
+pub fn is_shared(path: &Path) -> bool {
+    shared::at(path).is_some()
+}
+
+pub fn unfinished_uploads(dir: &Path) -> Vec<super::Unfinished> {
+    transfer::unfinished(dir)
+        .into_iter()
+        .filter_map(|u| {
+            Some(super::Unfinished {
+                name: Path::new(&u.key)
+                    .file_name()?
+                    .to_string_lossy()
+                    .into_owned(),
+                uploaded: u.uploaded(),
+                size: u.size,
+            })
+        })
+        .collect()
+}
+
+pub fn abandon_upload(path: &Path) -> io::Result<()> {
+    transfer::abandon(path)
 }
 
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {

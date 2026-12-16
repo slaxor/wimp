@@ -55,6 +55,15 @@ impl Shared {
         Ok(self.request("GET", key, &[], &[])?.body)
     }
 
+    /// Gives up the multipart upload `upload_id` to `key`: the server
+    /// drops its parts.
+    pub fn abort_upload(&self, key: &str, upload_id: &str) -> io::Result<()> {
+        match self.request("DELETE", key, &[("uploadId", upload_id)], &[]) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            done => done.map(drop),
+        }
+    }
+
     /// Writes `bytes` to the object `key`.
     pub fn put(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
         self.request("PUT", key, &[], bytes).map(drop)
@@ -150,6 +159,28 @@ impl Shared {
         query: &[(&str, &str)],
         body: &[u8],
     ) -> io::Result<Response> {
+        let (url, headers) = self.signed(method, key, query, Some(body))?;
+        let response = send(&url, method, body, &headers)?;
+        match response.status {
+            200..=299 => Ok(response),
+            404 => Err(io::ErrorKind::NotFound.into()),
+            403 => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                failure(&response),
+            )),
+            _ => Err(io::Error::other(failure(&response))),
+        }
+    }
+
+    /// The URL and signed headers of a request for the object `key`:
+    /// `body` hashed into the signature, or, `None`, sent unsigned.
+    pub(super) fn signed(
+        &self,
+        method: &str,
+        key: &str,
+        query: &[(&str, &str)],
+        body: Option<&[u8]>,
+    ) -> io::Result<(String, Vec<(&'static str, String)>)> {
         let host = Url::new(&self.endpoint).map_err(js_error)?.host();
         let path = if key.is_empty() {
             format!("/{}", self.bucket)
@@ -162,7 +193,7 @@ impl Shared {
             host: &host,
             path: &path,
             query,
-            body,
+            body: body.unwrap_or_default(),
             time: &time,
         };
         let signer = Signer {
@@ -174,16 +205,11 @@ impl Shared {
                 &self.region
             },
         };
-        let response = send(&self.url(&path, query), &request, &signer.headers(&request))?;
-        match response.status {
-            200..=299 => Ok(response),
-            404 => Err(io::ErrorKind::NotFound.into()),
-            403 => Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                failure(&response),
-            )),
-            _ => Err(io::Error::other(failure(&response))),
-        }
+        let headers = match body {
+            Some(_) => signer.headers(&request),
+            None => signer.headers_unsigned(&request),
+        };
+        Ok((self.url(&path, query), headers.into()))
     }
 
     fn url(&self, path: &str, query: &[(&str, &str)]) -> String {
@@ -201,19 +227,18 @@ impl Shared {
 
 /// Sends `request` to `url` with `headers` and waits. The answer comes as
 /// "x-user-defined" text, whose characters carry one byte each.
-fn send(url: &str, request: &Request, headers: &[(&str, String)]) -> io::Result<Response> {
+fn send(url: &str, method: &str, body: &[u8], headers: &[(&str, String)]) -> io::Result<Response> {
     let xhr = XmlHttpRequest::new().map_err(js_error)?;
-    xhr.open_with_async(request.method, url, false)
-        .map_err(js_error)?;
+    xhr.open_with_async(method, url, false).map_err(js_error)?;
     xhr.override_mime_type("text/plain; charset=x-user-defined")
         .map_err(js_error)?;
     for (name, value) in headers {
         xhr.set_request_header(name, value).map_err(js_error)?;
     }
-    let sent = if request.body.is_empty() {
+    let sent = if body.is_empty() {
         xhr.send()
     } else {
-        xhr.send_with_opt_u8_array(Some(request.body))
+        xhr.send_with_opt_u8_array(Some(body))
     };
     sent.map_err(|_| {
         io::Error::other("no answer from the shared space: unreachable, or it refused the key")

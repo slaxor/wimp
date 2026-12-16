@@ -1,12 +1,15 @@
 //! AWS Signature Version 4 for S3 requests the way Garage and other S3
 //! servers take them: path-style URLs, the headers `host`,
-//! `x-amz-content-sha256` and `x-amz-date` signed, the body hashed.
+//! `x-amz-content-sha256` and `x-amz-date` signed, the body hashed, or
+//! for parts of a large upload, which never pass through here, not.
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 
 const ALGORITHM: &str = "AWS4-HMAC-SHA256";
 const SIGNED_HEADERS: &str = "host;x-amz-content-sha256;x-amz-date";
+/// What `x-amz-content-sha256` says of a body that is not hashed.
+const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
 
 /// The key that signs, and the region it signs for.
 pub struct Signer<'a> {
@@ -30,7 +33,20 @@ pub struct Request<'a> {
 impl Signer<'_> {
     /// The headers that make `request` signed, as (name, value).
     pub fn headers(&self, request: &Request) -> [(&'static str, String); 3] {
-        let body_hash = hex(&Sha256::digest(request.body));
+        self.headers_for(request, hex(&Sha256::digest(request.body)))
+    }
+
+    /// The headers that make `request` signed, its body not: S3 takes
+    /// that over HTTPS. For bodies too large to hash first.
+    #[cfg_attr(
+        not(any(test, target_arch = "wasm32")),
+        expect(dead_code, reason = "only the browser uploads in parts")
+    )]
+    pub fn headers_unsigned(&self, request: &Request) -> [(&'static str, String); 3] {
+        self.headers_for(request, UNSIGNED_PAYLOAD.to_owned())
+    }
+
+    fn headers_for(&self, request: &Request, body_hash: String) -> [(&'static str, String); 3] {
         let date = &request.time[..8];
         let scope = format!("{date}/{}/s3/aws4_request", self.region);
         let canonical = canonical_request(request, &body_hash);
@@ -188,6 +204,28 @@ mod tests {
                 case.path
             );
         }
+    }
+
+    /// The signature of an independent SigV4 implementation for the
+    /// same request; it gives the vectors above too.
+    #[test]
+    fn unsigned_bodies_are_signed_as_such() {
+        let request = Request {
+            method: "PUT",
+            host: "objs.m11s.de",
+            path: "/shared/big.iso",
+            query: &[("partNumber", "3"), ("uploadId", "abc-123")],
+            body: b"",
+            time: "20261213T223005Z",
+        };
+        let [(_, authorization), (_, content), _] = SIGNER.headers_unsigned(&request);
+        assert_eq!(content, "UNSIGNED-PAYLOAD");
+        assert!(
+            authorization.ends_with(
+                "Signature=83fc283ee8478828ec4df5402e3715f27701e34c834d21995b8bd2a19c13d20a"
+            ),
+            "{authorization}"
+        );
     }
 
     #[test]

@@ -188,6 +188,13 @@ pub trait View: Sized {
         Action::None
     }
 
+    /// `done` bytes of the file being uploaded to `path` are there, of
+    /// `total`, in the browser: large files go to the shared space in
+    /// parts. Nothing happens unless the view shows directories.
+    fn uploading(&mut self, _path: &Path, _done: u64, _total: u64) -> Action<Self> {
+        Action::None
+    }
+
     /// What brings this window back after the page reloads, handed to
     /// the `restore` of [`crate::frontend::run_restoring`] on the next
     /// start; [`crate::snapshot::Document`] suits a window on a file.

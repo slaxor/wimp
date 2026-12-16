@@ -21,6 +21,15 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
+/// Natively files are copied, not uploaded: nothing is unfinished.
+pub fn unfinished_uploads(_dir: &Path) -> Vec<super::Unfinished> {
+    Vec::new()
+}
+
+pub fn abandon_upload(_path: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::NotFound.into())
+}
+
 pub fn remove_dir(path: &Path) -> io::Result<()> {
     fs::remove_dir(path)
 }

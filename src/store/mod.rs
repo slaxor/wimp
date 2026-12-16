@@ -20,7 +20,9 @@
 
 #[cfg_attr(not(target_arch = "wasm32"), path = "native.rs")]
 #[cfg_attr(target_arch = "wasm32", path = "web/mod.rs")]
-mod backend;
+pub(crate) mod backend;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) mod multipart;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod s3;
 #[cfg(any(test, target_arch = "wasm32", feature = "winit"))]
@@ -37,6 +39,51 @@ use std::path::{Path, PathBuf};
 #[cfg(any(target_arch = "wasm32", feature = "winit"))]
 pub(crate) fn as_chars(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| char::from(b)).collect()
+}
+
+/// An upload to the shared space begun and not finished: choosing the
+/// same file again for the same directory continues it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unfinished {
+    /// The file's name in the directory.
+    pub name: String,
+    /// The bytes already there.
+    pub uploaded: u64,
+    /// The file's size.
+    pub size: u64,
+}
+
+/// The unfinished uploads to `dir`: only the browser's shared space has
+/// any.
+pub fn unfinished_uploads(dir: impl AsRef<Path>) -> Vec<Unfinished> {
+    backend::unfinished_uploads(dir.as_ref())
+}
+
+/// Gives up the unfinished upload to `path`; the server drops its parts.
+pub fn abandon_upload(path: impl AsRef<Path>) -> io::Result<()> {
+    backend::abandon_upload(path.as_ref())
+}
+
+/// The largest file that can be stored in `dir`, in bytes: in the
+/// browser, what local storage or one request to the shared space takes.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn largest_file(dir: &Path) -> u64 {
+    backend::largest_file(dir)
+}
+
+/// Whether a file of `size` bytes fits in `largest`: else why not, for
+/// the user.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn fits(name: &str, size: u64, largest: u64) -> Result<(), String> {
+    if size <= largest {
+        return Ok(());
+    }
+    let mb = |bytes: u64| bytes.div_ceil(1024 * 1024);
+    Err(format!(
+        "{name}: {} MB, more than the {} MB that fit there",
+        mb(size),
+        mb(largest)
+    ))
 }
 
 /// The bytes [`as_chars`] made; None if a character is above U+00FF.
@@ -207,6 +254,28 @@ pub fn show(path: impl AsRef<Path>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uploads_fit_or_say_why_not() {
+        const MB: u64 = 1024 * 1024;
+        let cases = [
+            (4 * MB, 5 * MB, Ok(())),
+            (5 * MB, 5 * MB, Ok(())),
+            (
+                5 * MB + 1,
+                5 * MB,
+                Err("big: 6 MB, more than the 5 MB that fit there".to_owned()),
+            ),
+            (
+                3 * 1024 * MB,
+                256 * MB,
+                Err("big: 3072 MB, more than the 256 MB that fit there".to_owned()),
+            ),
+        ];
+        for (size, largest, want) in cases {
+            assert_eq!(fits("big", size, largest), want, "{size} in {largest}");
+        }
+    }
 
     #[test]
     fn files_and_directories() {

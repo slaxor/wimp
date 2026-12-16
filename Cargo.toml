@@ -29,7 +29,8 @@ ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-pro
 hmac = "0.13.0"
 js-sys = "0.3.107"
 wasm-bindgen = "0.2.130"
-web-sys = { version = "0.3.107", features = ["Blob", "BlobPropertyBag", "Document", "DragEvent", "DataTransfer", "Element", "Event", "File", "FileList", "FileReader", "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "Node", "Storage", "Url", "Window", "console", "XmlHttpRequest", "HtmlButtonElement", "Navigator", "CssStyleDeclaration", "DomRect", "HtmlCanvasElement", "NodeList", "CustomEvent", "CustomEventInit", "WebSocket", "MessageEvent", "BinaryType", "Location", "Crypto"] }
+wasm-bindgen-futures = "0.4.80"
+web-sys = { version = "0.3.107", features = ["Blob", "BlobPropertyBag", "Document", "DragEvent", "DataTransfer", "Element", "Event", "File", "FileList", "FileReader", "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "Node", "Storage", "Url", "Window", "console", "XmlHttpRequest", "HtmlButtonElement", "Navigator", "CssStyleDeclaration", "DomRect", "HtmlCanvasElement", "NodeList", "CustomEvent", "CustomEventInit", "WebSocket", "MessageEvent", "BinaryType", "Location", "Crypto", "XmlHttpRequestUpload", "XmlHttpRequestEventTarget", "ProgressEvent"] }
 
 [[example]]
 name = "demo"

@@ -305,6 +305,22 @@ impl<V: View> Windows<V> {
         self.touch(event_loop);
     }
 
+    /// Every view hears of the files in `dir`; the one used last of what
+    /// went wrong.
+    fn arrived(&mut self, event_loop: &ActiveEventLoop, dir: &Path, problems: Vec<String>) {
+        let last = (0..self.wins.len()).max_by_key(|&i| self.wins[i].focused_at);
+        if let (Some(i), false) = (last, problems.is_empty()) {
+            self.wins[i].view.report(problems.join("; "));
+        }
+        for i in (0..self.wins.len()).rev() {
+            let action = self.wins[i].view.files_arrived(dir);
+            self.apply(event_loop, i, action);
+        }
+        if let Some(i) = last.filter(|&i| i < self.wins.len()) {
+            self.wins[i].window.request_redraw();
+        }
+    }
+
     fn opens_no_files(&self) {
         report(&format!(
             "{} opens no files from other applications",
@@ -534,9 +550,10 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
         match wake {
             Wake::Launch => self.launch(event_loop),
             Wake::Open(path) => self.open_file(event_loop, &path),
-            Wake::Arrived(dir) => {
+            Wake::Arrived(dir, problems) => self.arrived(event_loop, &dir, problems),
+            Wake::Uploading(path, done, total) => {
                 for i in (0..self.wins.len()).rev() {
-                    let action = self.wins[i].view.files_arrived(&dir);
+                    let action = self.wins[i].view.uploading(&path, done, total);
                     self.apply(event_loop, i, action);
                 }
             }

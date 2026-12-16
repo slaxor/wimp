@@ -9,6 +9,7 @@
 //! event asks one for a new window.
 
 use std::cell::RefCell;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -16,8 +17,8 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
-    CustomEvent, Document, DragEvent, Event, File, FileList, FileReader, HtmlButtonElement,
-    HtmlElement, HtmlInputElement,
+    CustomEvent, CustomEventInit, Document, DragEvent, Event, File, FileList, FileReader,
+    HtmlButtonElement, HtmlElement, HtmlInputElement,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalPosition;
@@ -38,6 +39,11 @@ use crate::store::{self, Shared};
 
 /// What a desktop page sends to open a window (see `listen_for_launch`).
 const LAUNCH_EVENT: &str = "wimp-launch";
+/// What a desktop page sends to open a file, `{app, path}`.
+const OPEN_EVENT: &str = "wimp-open";
+/// What asks the desktop page to start an application and send it a
+/// file, `{app, path}` (see [`open_with`]).
+const RUN_EVENT: &str = "wimp-run";
 /// The bar's id: one bar per page, however many applications run there.
 const BAR: &str = "wimp-uploads";
 /// Where the clipboard lives in local storage.
@@ -57,6 +63,11 @@ const SHARED_FIELDS: [(&str, &str); 5] = [
     ("secret_key", "secret key"),
 ];
 
+thread_local! {
+    /// Tells the event loop when uploaded files have arrived.
+    static WAKER: RefCell<Option<EventLoopProxy<Wake>>> = const { RefCell::new(None) };
+}
+
 /// Whether windows are kept across page reloads: in local storage.
 pub const KEEPS_SESSION: bool = true;
 
@@ -71,10 +82,11 @@ pub fn run<A: ApplicationHandler<Wake> + 'static>(
     if !crate::crash::installed() {
         std::panic::set_hook(Box::new(|info| report(&info.to_string())));
     }
+    let event_loop = EventLoop::with_user_event().build()?;
+    WAKER.with_borrow_mut(|w| *w = Some(event_loop.create_proxy()));
     if let Err(e) = add_bar() {
         report(&format!("page: {e:?}"));
     }
-    let event_loop = EventLoop::with_user_event().build()?;
     let woken = listen_for_launch(app_name, event_loop.create_proxy())
         .and_then(|()| share::wake_with(event_loop.create_proxy()));
     if let Err(e) = woken {
@@ -85,17 +97,62 @@ pub fn run<A: ApplicationHandler<Wake> + 'static>(
 }
 
 /// A desktop page asks a running application for a new window with a
-/// `wimp-launch` event on the document, naming the application.
+/// `wimp-launch` event on the document, naming the application, and to
+/// open a file with a `wimp-open` event, `{app, path}`.
 fn listen_for_launch(app_name: &str, proxy: EventLoopProxy<Wake>) -> Result<(), JsValue> {
     let document = document().ok_or("no document")?;
-    let name = app_name.to_owned();
+    let (name, launch) = (app_name.to_owned(), proxy.clone());
     listen(&document, LAUNCH_EVENT, move |event: CustomEvent| {
         if event.detail().as_string().as_deref() == Some(name.as_str())
-            && proxy.send_event(Wake::Launch).is_err()
+            && launch.send_event(Wake::Launch).is_err()
         {
             report(&format!("{name} has stopped"));
         }
+    })?;
+    let name = app_name.to_owned();
+    listen(&document, OPEN_EVENT, move |event: CustomEvent| {
+        let detail = event.detail();
+        if text_in(&detail, "app").as_deref() != Some(name.as_str()) {
+            return;
+        }
+        let Some(path) = text_in(&detail, "path") else {
+            return report(&format!("{name}: {OPEN_EVENT} without a path"));
+        };
+        if proxy.send_event(Wake::Open(PathBuf::from(path))).is_err() {
+            report(&format!("{name} has stopped"));
+        }
     })
+}
+
+/// Asks the desktop page for `app` to open `path`: a `wimp-run` event
+/// the page cancels when it knows `app`.
+pub fn open_with(app: &str, path: &Path) -> io::Result<()> {
+    let detail = js_sys::Object::new();
+    let set = |key: &str, value: &str| js_sys::Reflect::set(&detail, &key.into(), &value.into());
+    set("app", app).map_err(js_error)?;
+    set("path", &path.to_string_lossy()).map_err(js_error)?;
+    let init = CustomEventInit::new();
+    init.set_detail(&detail);
+    init.set_cancelable(true);
+    let event = CustomEvent::new_with_event_init_dict(RUN_EVENT, &init).map_err(js_error)?;
+    let document = document().ok_or_else(|| io::Error::other("no document"))?;
+    let unanswered = document.dispatch_event(&event).map_err(js_error)?;
+    if unanswered {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{app} is not on this page's desktop"),
+        ));
+    }
+    Ok(())
+}
+
+/// The text in `object`'s field `key`, if it has one.
+fn text_in(object: &JsValue, key: &str) -> Option<String> {
+    js_sys::Reflect::get(object, &key.into()).ok()?.as_string()
+}
+
+fn js_error(e: JsValue) -> io::Error {
+    io::Error::other(e.as_string().unwrap_or_else(|| format!("{e:?}")))
 }
 
 pub fn report(message: &str) {
@@ -285,14 +342,34 @@ fn add_uploads(
     let shown = status.clone();
     let chosen = input.clone();
     listen(&input, "change", move |_: Event| {
-        import(chosen.files(), &shown)
+        import(chosen.files(), &home(), Some(&shown));
     })?;
     listen(document, "dragover", |e: DragEvent| e.prevent_default())?;
     let status = status.clone();
     listen(document, "drop", move |e: DragEvent| {
         e.prevent_default();
-        import(e.data_transfer().and_then(|d| d.files()), &status);
+        import(
+            e.data_transfer().and_then(|d| d.files()),
+            &home(),
+            Some(&status),
+        );
     })
+}
+
+/// Lets the user choose files to store in `dir`; the views hear of them
+/// once they are stored (see [`crate::app::View::files_arrived`]).
+pub fn upload(dir: &Path) -> io::Result<()> {
+    let document = document().ok_or_else(|| io::Error::other("no document"))?;
+    let input = element::<HtmlInputElement>(&document, "input").map_err(js_error)?;
+    input.set_type("file");
+    input.set_multiple(true);
+    let (chosen, dir) = (input.clone(), dir.to_owned());
+    listen(&input, "change", move |_: Event| {
+        import(chosen.files(), &dir, None)
+    })
+    .map_err(js_error)?;
+    input.click();
+    Ok(())
 }
 
 /// The shared space form, folded away: the fields filled in from the
@@ -436,32 +513,62 @@ fn listen<E: FromWasmAbi + 'static>(
     Ok(())
 }
 
-fn import(files: Option<FileList>, status: &HtmlElement) {
+/// Stores `files` in `dir`, saying how that went in `status` if there
+/// is one, and tells the views when all are stored.
+fn import(files: Option<FileList>, dir: &Path, status: Option<&HtmlElement>) {
     let Some(files) = files else { return };
-    for file in (0..files.length()).filter_map(|i| files.get(i)) {
-        if let Err(e) = read_into_home(file, status.clone()) {
-            status.set_text_content(Some(&format!("{e:?}")));
+    let files: Vec<File> = (0..files.length()).filter_map(|i| files.get(i)).collect();
+    let left = Rc::new(std::cell::Cell::new(files.len()));
+    for file in files {
+        let path = dir.join(file.name());
+        let (status, left, dir) = (status.cloned(), Rc::clone(&left), dir.to_owned());
+        let stored = move |outcome: Result<String, String>| {
+            match (&status, outcome) {
+                (Some(status), Ok(message) | Err(message)) => {
+                    status.set_text_content(Some(&message));
+                }
+                (None, Err(message)) => report(&message),
+                (None, Ok(_)) => {}
+            }
+            left.set(left.get() - 1);
+            if left.get() == 0 {
+                arrived(dir);
+            }
+        };
+        if let Err(e) = read_into(file, path, stored) {
+            report(&format!("{e:?}"));
         }
     }
 }
 
-/// Reads `file` and stores it in the home directory once it is read.
-fn read_into_home(file: File, status: HtmlElement) -> Result<(), JsValue> {
+/// Tells the event loop that files arrived in `dir`.
+fn arrived(dir: PathBuf) {
+    WAKER.with_borrow(|waker| {
+        if let Some(waker) = waker {
+            let _ = waker.send_event(Wake::Arrived(dir));
+        }
+    });
+}
+
+/// Reads `file`, stores it at `path` once it is read, and tells `done`
+/// how that went.
+fn read_into(
+    file: File,
+    path: PathBuf,
+    done: impl FnOnce(Result<String, String>) + 'static,
+) -> Result<(), JsValue> {
     let reader = FileReader::new()?;
-    let done = reader.clone();
-    let path = home().join(file.name());
+    let read = reader.clone();
     let loaded = Closure::once_into_js(move |_: Event| {
-        let bytes = done
+        let bytes = read
             .result()
             .map(|buffer| js_sys::Uint8Array::new(&buffer).to_vec());
-        let message = match bytes
+        let outcome = bytes
             .map_err(|e| format!("{e:?}"))
             .and_then(|b| store::write(&path, b).map_err(|e| e.to_string()))
-        {
-            Ok(()) => format!("Stored {}", path.display()),
-            Err(e) => format!("{}: {e}", path.display()),
-        };
-        status.set_text_content(Some(&message));
+            .map(|()| format!("Stored {}", path.display()))
+            .map_err(|e| format!("{}: {e}", path.display()));
+        done(outcome);
     });
     reader.set_onload(Some(loaded.unchecked_ref()));
     reader.read_as_array_buffer(&file)

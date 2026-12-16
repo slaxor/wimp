@@ -1,6 +1,7 @@
 //! Raising windows through sway's IPC: winit cannot focus windows on
 //! Wayland. Each window marks itself when it gains focus, so it can be
-//! focused by mark later. Protocol: `i3-ipc`, payload length, message type
+//! focused by mark later, and found in sway's tree: Wayland tells no
+//! program where its windows are. Protocol: `i3-ipc`, payload length, message type
 //! (both u32, native byte order), payload.
 
 use std::io::{self, Read, Write};
@@ -9,6 +10,7 @@ use std::path::PathBuf;
 
 const MAGIC: &[u8; 6] = b"i3-ipc";
 const RUN_COMMAND: u32 = 0;
+const GET_TREE: u32 = 4;
 
 /// Connection details of the running sway.
 pub(super) struct Sway {
@@ -40,20 +42,58 @@ impl Sway {
         format!("{}-{}-{n}", self.app, std::process::id())
     }
 
+    /// Where the content of this application's window `n`, marked
+    /// before, is on the screen, in logical pixels.
+    pub(super) fn origin(&self, n: u64) -> io::Result<(i32, i32)> {
+        let tree = self.message(GET_TREE, "")?;
+        content_origin(&tree, &self.mark(n))
+            .ok_or_else(|| io::Error::other(format!("sway: no window marked {}", self.mark(n))))
+    }
+
     fn command(&self, cmd: &str) -> io::Result<()> {
-        let mut stream = UnixStream::connect(&self.socket)?;
-        stream.write_all(&frame(RUN_COMMAND, cmd))?;
-        let mut header = [0u8; 14];
-        stream.read_exact(&mut header)?;
-        let len = payload_len(&header)?;
-        let mut reply = vec![0u8; len];
-        stream.read_exact(&mut reply)?;
-        let reply = String::from_utf8_lossy(&reply);
+        let reply = self.message(RUN_COMMAND, cmd)?;
         if reply.contains("\"success\": false") || reply.contains("\"success\":false") {
             return Err(io::Error::other(format!("sway: {cmd}: {reply}")));
         }
         Ok(())
     }
+
+    fn message(&self, kind: u32, payload: &str) -> io::Result<String> {
+        let mut stream = UnixStream::connect(&self.socket)?;
+        stream.write_all(&frame(kind, payload))?;
+        let mut header = [0u8; 14];
+        stream.read_exact(&mut header)?;
+        let len = payload_len(&header)?;
+        let mut reply = vec![0u8; len];
+        stream.read_exact(&mut reply)?;
+        Ok(String::from_utf8_lossy(&reply).into_owned())
+    }
+}
+
+/// The content origin of the node marked `mark` in sway's tree (JSON):
+/// its `rect` plus its `window_rect`, which sway writes after the marks.
+/// Enough JSON for sway's tree, which needs no parser for this.
+fn content_origin(tree: &str, mark: &str) -> Option<(i32, i32)> {
+    let after = &tree[tree.find(&format!("\"{mark}\""))?..];
+    let (rect_x, rect_y) = point(after, "\"rect\"")?;
+    let (inner_x, inner_y) = point(after, "\"window_rect\"")?;
+    Some((rect_x + inner_x, rect_y + inner_y))
+}
+
+/// `x` and `y` of the first object named `name` in `json`.
+fn point(json: &str, name: &str) -> Option<(i32, i32)> {
+    let object = &json[json.find(name)?..];
+    let object = &object[..object.find('}')?];
+    Some((number(object, "\"x\"")?, number(object, "\"y\"")?))
+}
+
+fn number(object: &str, key: &str) -> Option<i32> {
+    let rest = object[object.find(key)? + key.len()..].trim_start();
+    let rest = rest.strip_prefix(':')?.trim_start();
+    let end = rest
+        .find(|c: char| c != '-' && !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    rest[..end].parse().ok()
 }
 
 fn frame(kind: u32, payload: &str) -> Vec<u8> {
@@ -108,6 +148,26 @@ mod tests {
             },
             server,
         )
+    }
+
+    #[test]
+    fn finds_marked_windows_content() {
+        let tree = r#"{"nodes": [
+            {"id": 4, "marks": ["other-1"], "rect": {"x": 0, "y": 0, "width": 9, "height": 9},
+             "window_rect": {"x": 0, "y": 0, "width": 9, "height": 9}},
+            {"id": 5, "marks": ["zap-7-2"], "focused": false,
+             "rect": { "x": 640, "y": -20, "width": 640, "height": 480 },
+             "deco_rect": {"x": 0, "y": 0, "width": 0, "height": 0},
+             "window_rect": { "x": 2, "y": 24, "width": 636, "height": 454 }}
+        ]}"#;
+        let cases = [
+            ("zap-7-2", Some((642, 4))),
+            ("other-1", Some((0, 0))),
+            ("zap-7-9", None),
+        ];
+        for (mark, want) in cases {
+            assert_eq!(content_origin(tree, mark), want, "{mark}");
+        }
     }
 
     #[test]

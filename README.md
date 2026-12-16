@@ -71,6 +71,13 @@ windows stack among each other. `just desktop` tries it with the demo;
 the CI pushes the page as `<owner>/desktop-web` to Gitea's registry on
 a version tag, with `apps.json` meant to come from the deployment.
 
+One application hands another a file with `frontend::open_with(app,
+path)`, as the filer does on a double click: natively it runs `app
+path`; on the desktop page the page starts `app` if it does not run yet
+and the file reaches its `View::open_file`. Within one application a
+drag let go over another of its windows reaches that window's
+`View::drop_from`: in the browser, on X11, and on Wayland under sway.
+
 ### Releases
 
 An application's CI builds everything a release has on every push to

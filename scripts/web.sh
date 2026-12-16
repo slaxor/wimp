@@ -32,6 +32,8 @@ ensure_bindgen() {
 
 # Writes the page that starts <binary>.js into <dir>: no inline script
 # or style, so a server can forbid both (Content-Security-Policy).
+# start.js waits for the start, so that a desktop page importing it
+# knows the application listens for its events.
 page() {
   local binary="$1" dir="$2"
   cat > "${dir}/index.html" <<EOF
@@ -48,7 +50,7 @@ page() {
 EOF
   cat > "${dir}/start.js" <<EOF
 import init from "./${binary}.js";
-init();
+await init();
 EOF
   cat > "${dir}/style.css" <<EOF
 body { margin: 0; padding: 8px; background: #777; font: 14px sans-serif; }

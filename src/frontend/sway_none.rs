@@ -21,4 +21,9 @@ impl Sway {
     pub(super) fn focus(&self, _n: u64) -> io::Result<()> {
         Ok(())
     }
+
+    /// Never called.
+    pub(super) fn origin(&self, _n: u64) -> io::Result<(i32, i32)> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }

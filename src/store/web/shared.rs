@@ -65,14 +65,42 @@ impl Shared {
         self.request("DELETE", key, &[], &[]).map(drop)
     }
 
+    /// Makes the directory `key`: an empty object `key/`, so that it is
+    /// there while nothing is in it. Directories above it need none.
+    pub fn create_dir(&self, key: &str) -> io::Result<()> {
+        if key.is_empty() {
+            return Ok(());
+        }
+        self.put(&format!("{key}/"), &[])
+    }
+
+    /// Removes the empty directory `key`: its object, if it has one.
+    pub fn remove_dir(&self, key: &str) -> io::Result<()> {
+        if key.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the shared space stays",
+            ));
+        }
+        if !self.list(key)?.is_empty() {
+            return Err(io::ErrorKind::DirectoryNotEmpty.into());
+        }
+        match self.delete(&format!("{key}/")) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            done => done,
+        }
+    }
+
     /// Whether the object `key` exists.
     pub fn is_file(&self, key: &str) -> bool {
         !key.is_empty() && self.request("HEAD", key, &[], &[]).is_ok()
     }
 
-    /// Whether `key` is a directory: the root, or a prefix with objects below.
+    /// Whether `key` is a directory: the root, one made empty (see
+    /// [`Shared::create_dir`]), or a prefix with objects below.
     pub fn is_dir(&self, key: &str) -> bool {
         key.is_empty()
+            || self.is_file(&format!("{key}/"))
             || self
                 .page(&format!("{key}/"), None, None)
                 .is_ok_and(|(entries, _)| !entries.is_empty())

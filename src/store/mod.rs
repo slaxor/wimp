@@ -79,6 +79,87 @@ pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
     backend::remove_file(path.as_ref())
 }
 
+/// Removes the empty directory at `path`.
+pub fn remove_dir(path: impl AsRef<Path>) -> io::Result<()> {
+    backend::remove_dir(path.as_ref())
+}
+
+/// Removes the file or directory at `path`, with everything in it.
+pub fn remove_all(path: impl AsRef<Path>) -> io::Result<()> {
+    let path = path.as_ref();
+    if !is_dir(path) {
+        return remove_file(path);
+    }
+    for entry in list(path)? {
+        remove_all(path.join(&entry.name))?;
+    }
+    remove_dir(path)
+}
+
+/// Copies the file or directory `from`, with everything in it, to `to`,
+/// which must not exist yet.
+pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
+    let (from, to) = (from.as_ref(), to.as_ref());
+    check_target(from, to)?;
+    copy_unchecked(from, to)
+}
+
+fn copy_unchecked(from: &Path, to: &Path) -> io::Result<()> {
+    if !is_dir(from) {
+        return write(to, read(from)?);
+    }
+    create_dir_all(to)?;
+    for entry in list(from)? {
+        copy_unchecked(&from.join(&entry.name), &to.join(&entry.name))?;
+    }
+    Ok(())
+}
+
+/// Moves the file or directory `from` to `to`, which must not exist
+/// yet: renamed where the backend can, else copied and removed (from
+/// one filesystem to another, into or out of the browser's shared
+/// space).
+pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
+    let (from, to) = (from.as_ref(), to.as_ref());
+    check_target(from, to)?;
+    match backend::rename(from, to) {
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::CrossesDevices | io::ErrorKind::Unsupported
+            ) =>
+        {
+            copy_unchecked(from, to)?;
+            remove_all(from)
+        }
+        done => done,
+    }
+}
+
+/// Whether `from` can go to `to`: it exists, `to` does not, and `to` is
+/// not inside `from`.
+fn check_target(from: &Path, to: &Path) -> io::Result<()> {
+    if !exists(from) {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{}: not found", from.display()),
+        ));
+    }
+    if exists(to) {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("{}: already exists", to.display()),
+        ));
+    }
+    if to.starts_with(from) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is inside {}", to.display(), from.display()),
+        ));
+    }
+    Ok(())
+}
+
 /// The entries of the directory `dir`, in no particular order.
 pub fn list(dir: impl AsRef<Path>) -> io::Result<Vec<Entry>> {
     backend::list(dir.as_ref())
@@ -156,5 +237,84 @@ mod tests {
         remove_file(sub.join("a,aff")).expect("remove");
         assert!(!exists(sub.join("a,aff")));
         std::fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    /// A fresh directory with `a/b,fff` ("B") and `c,fff` ("C").
+    fn tree(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("wimp-{name}-{}", std::process::id()));
+        if root.exists() {
+            std::fs::remove_dir_all(&root).expect("stale tree");
+        }
+        create_dir_all(root.join("a")).expect("a");
+        write(root.join("a/b,fff"), "B").expect("a/b");
+        write(root.join("c,fff"), "C").expect("c");
+        root
+    }
+
+    #[test]
+    fn copies_and_moves_files_and_directories() {
+        type Op = fn(&Path, &Path) -> io::Result<()>;
+        let copy_op: Op = |f, t| copy(f, t);
+        let move_op: Op = |f, t| rename(f, t);
+        let cases: [(&str, Op, &str, &str, bool); 4] = [
+            ("copy-file", copy_op, "c,fff", "d,fff", true),
+            ("copy-dir", copy_op, "a", "e", true),
+            ("move-file", move_op, "c,fff", "a/c,fff", false),
+            ("move-dir", move_op, "a", "e", false),
+        ];
+        for (name, op, from, to, kept) in cases {
+            let root = tree(name);
+            op(&root.join(from), &root.join(to)).expect(name);
+            assert_eq!(exists(root.join(from)), kept, "{name}: source");
+            let copied = if is_dir(root.join(to)) {
+                root.join(to).join("b,fff")
+            } else {
+                root.join(to)
+            };
+            assert!(is_file(&copied), "{name}: {} there", copied.display());
+            std::fs::remove_dir_all(&root).expect("cleanup");
+        }
+    }
+
+    #[test]
+    fn refuses_what_would_lose_or_loop() {
+        let cases = [
+            ("c,fff", "a", io::ErrorKind::AlreadyExists),
+            ("missing", "x", io::ErrorKind::NotFound),
+            ("a", "a/inside", io::ErrorKind::InvalidInput),
+        ];
+        let root = tree("refuse");
+        for (from, to, kind) in cases {
+            let (from, to) = (root.join(from), root.join(to));
+            assert_eq!(
+                copy(&from, &to).map_err(|e| e.kind()),
+                Err(kind),
+                "copy {from:?}"
+            );
+            assert_eq!(
+                rename(&from, &to).map_err(|e| e.kind()),
+                Err(kind),
+                "move {from:?}"
+            );
+        }
+        assert_eq!(
+            read_to_string(root.join("a/b,fff")).expect("untouched"),
+            "B"
+        );
+        std::fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn removes_directories_empty_or_whole() {
+        let root = tree("remove");
+        assert_eq!(
+            remove_dir(root.join("a")).map_err(|e| e.kind()),
+            Err(io::ErrorKind::DirectoryNotEmpty)
+        );
+        remove_all(root.join("a")).expect("whole");
+        remove_all(root.join("c,fff")).expect("a file");
+        assert_eq!(list(&root).expect("list"), []);
+        remove_dir(&root).expect("empty");
+        assert!(!exists(&root));
     }
 }

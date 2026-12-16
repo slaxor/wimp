@@ -21,6 +21,14 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
+pub fn remove_dir(path: &Path) -> io::Result<()> {
+    fs::remove_dir(path)
+}
+
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)
+}
+
 pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
     Ok(fs::read_dir(dir)?
         .filter_map(Result::ok)

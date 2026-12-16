@@ -2,7 +2,10 @@
 //! closes, the system clipboard through arboard, messages on stderr.
 
 use std::cell::RefCell;
+use std::path::Path;
+use std::process::Command;
 use std::rc::Rc;
+use std::{io, thread};
 
 use winit::application::ApplicationHandler;
 use winit::error::EventLoopError;
@@ -26,6 +29,25 @@ pub fn run<A: ApplicationHandler<Wake> + 'static>(
 
 pub fn report(message: &str) {
     eprintln!("{message}");
+}
+
+/// Natively nothing is uploaded: files are on this computer already.
+pub fn upload(_dir: &Path) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "files are on this computer already",
+    ))
+}
+
+/// Runs `app <path>` and leaves it running; a thread waits for it so
+/// that it does not linger as a zombie.
+pub fn open_with(app: &str, path: &Path) -> io::Result<()> {
+    let mut child = Command::new(app)
+        .arg(path)
+        .spawn()
+        .map_err(|e| io::Error::new(e.kind(), format!("{app}: {e}")))?;
+    thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// Whether windows are kept across restarts: natively they are not.

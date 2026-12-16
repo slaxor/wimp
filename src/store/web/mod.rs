@@ -27,13 +27,24 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
 }
 
-/// The shared space has no directories of its own: they are there as
-/// long as there are files in them.
 pub fn create_dir_all(path: &Path) -> io::Result<()> {
     match shared::at(path) {
-        Some(_) => Ok(()),
+        Some((space, key)) => space.create_dir(&key),
         None => local::create_dir_all(path),
     }
+}
+
+pub fn remove_dir(path: &Path) -> io::Result<()> {
+    match shared::at(path) {
+        Some((space, key)) => space.remove_dir(&key),
+        None => local::remove_dir(path),
+    }
+}
+
+/// Neither local storage nor the shared space renames: the store copies
+/// and removes instead.
+pub fn rename(_from: &Path, _to: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 pub fn remove_file(path: &Path) -> io::Result<()> {

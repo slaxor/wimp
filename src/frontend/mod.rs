@@ -49,6 +49,11 @@ use windows::{Restore, Windows};
 enum Wake {
     /// The desktop asks for a new window (see [`View::new_window`]).
     Launch,
+    /// Another application asks to open a file (see [`View::open_file`]).
+    Open(PathBuf),
+    /// Uploaded files are stored in this directory (see
+    /// [`View::files_arrived`]).
+    Arrived(PathBuf),
     /// The page's Share controls: sharing started or stopped.
     Share(bool),
     /// News from the relay connection with this number.
@@ -190,6 +195,22 @@ fn start<V: View + 'static>(app: &str, windows: Windows<V>) -> Result<(), Box<dy
 /// stderr, in the browser on the console.
 pub fn report(message: &str) {
     platform::report(message);
+}
+
+/// Has `app` open the file at `path`, for a file manager: natively runs
+/// `app <path>`, found on the `PATH`; on a desktop page the page starts
+/// `app` if it does not run yet and hands it the path (see
+/// [`View::open_file`]). Fails if `app` cannot be started, or with no
+/// desktop page around this one.
+pub fn open_with(app: &str, path: &Path) -> io::Result<()> {
+    platform::open_with(app, path)
+}
+
+/// Lets the user choose files on their computer to store in `dir`, in
+/// the browser; the views hear of them with [`View::files_arrived`].
+/// Natively files already are where the user keeps them: unsupported.
+pub fn upload(dir: &Path) -> io::Result<()> {
+    platform::upload(dir)
 }
 
 /// The system clipboard, or a private one if there is none.

@@ -6,6 +6,7 @@
 mod shared;
 
 use std::error::Error;
+use std::path::Path;
 use std::rc::Rc;
 
 use web_time::Instant;
@@ -94,6 +95,8 @@ pub(super) struct Windows<V> {
     due: Option<Instant>,
     /// The shared session, if there is one.
     shared: shared::Shared,
+    /// Whether the event loop runs: windows can be opened.
+    started: bool,
     /// What ended the program early, if anything did.
     pub(super) error: Option<Box<dyn Error>>,
 }
@@ -115,6 +118,7 @@ impl<V: View> Windows<V> {
             restore: None,
             due: None,
             shared: shared::Shared::default(),
+            started: false,
             error: None,
         }
     }
@@ -270,6 +274,44 @@ impl<V: View> Windows<V> {
         }
     }
 
+    /// Has the view used last open `path`: in its window, if new and
+    /// empty, else in another. Without windows, the last one closed
+    /// opens it, or the first still to open.
+    fn open_file(&mut self, event_loop: &ActiveEventLoop, path: &Path) {
+        let last = (0..self.wins.len()).max_by_key(|&i| self.wins[i].focused_at);
+        if let Some(i) = last {
+            let action = self.wins[i].view.open_file(path);
+            if action == Action::None {
+                return self.opens_no_files();
+            }
+            return self.apply(event_loop, i, action);
+        }
+        let view = match (&mut self.idle, self.pending.first_mut()) {
+            (Some(view), _) | (None, Some((view, _))) => view,
+            (None, None) => return self.opens_no_files(),
+        };
+        match view.open_file(path) {
+            Action::Open(new) => self.pending.push((*new, None)),
+            Action::Replace(new) if self.idle.is_none() => self.pending[0].0 = *new,
+            Action::Replace(new) => self.pending.push((*new, None)),
+            _ => return self.opens_no_files(),
+        }
+        self.idle = None;
+        if self.started {
+            for (view, place) in std::mem::take(&mut self.pending) {
+                self.open(event_loop, view, place);
+            }
+        }
+        self.touch(event_loop);
+    }
+
+    fn opens_no_files(&self) {
+        report(&format!(
+            "{} opens no files from other applications",
+            self.app
+        ));
+    }
+
     /// Moves by the window manager if it can, else by following the
     /// pointer (in the browser).
     fn move_drag(&mut self, i: usize) {
@@ -293,6 +335,55 @@ impl<V: View> Windows<V> {
                 size: win.window.inner_size(),
             });
         }
+    }
+
+    /// The pointer was let go outside window `i`: over another window of
+    /// the application, the frontmost there takes the drop.
+    fn drop_elsewhere(&mut self, event_loop: &ActiveEventLoop, i: usize) {
+        let win = &self.wins[i];
+        let size = win.window.inner_size();
+        let (px, py) = (win.pointer.x, win.pointer.y);
+        let inside = (0.0..f64::from(size.width)).contains(&px)
+            && (0.0..f64::from(size.height)).contains(&py);
+        let Some(from) = (!inside).then(|| self.origin(i)).flatten() else {
+            return;
+        };
+        let at = (from.0 + px, from.1 + py);
+        let target = (0..self.wins.len())
+            .filter(|&j| j != i)
+            .filter_map(|j| Some((j, self.origin(j)?)))
+            .filter(|&(j, origin)| {
+                let size = self.wins[j].window.inner_size();
+                (0.0..f64::from(size.width)).contains(&(at.0 - origin.0))
+                    && (0.0..f64::from(size.height)).contains(&(at.1 - origin.1))
+            })
+            .max_by_key(|&(j, _)| {
+                let win = &self.wins[j];
+                (platform::stacking(&win.window), win.focused_at)
+            });
+        let Some((j, origin)) = target else {
+            return;
+        };
+        let scale = f64::from(self.wins[j].scale);
+        let (x, y) = (
+            ((at.0 - origin.0) / scale) as i32,
+            ((at.1 - origin.1) / scale) as i32,
+        );
+        let (source, dest) = two(&mut self.wins, i, j);
+        let action = dest.view.drop_from(&mut source.view, x, y);
+        self.apply(event_loop, j, action);
+    }
+
+    /// Where window `i`'s content is on the screen, in physical pixels:
+    /// from winit, or under sway from sway, as Wayland keeps it secret.
+    fn origin(&self, i: usize) -> Option<(f64, f64)> {
+        let win = &self.wins[i];
+        if let Ok(at) = win.window.inner_position() {
+            return Some((f64::from(at.x), f64::from(at.y)));
+        }
+        let (x, y) = self.sway.as_ref()?.origin(win.number).ok()?;
+        let factor = win.window.scale_factor();
+        Some((f64::from(x) * factor, f64::from(y) * factor))
     }
 
     fn focus(&self, j: usize) -> Result<(), Box<dyn Error>> {
@@ -413,6 +504,7 @@ impl<V: View> Windows<V> {
 
 impl<V: View> ApplicationHandler<Wake> for Windows<V> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.started = true;
         for (view, place) in std::mem::take(&mut self.pending) {
             self.open(event_loop, view, place);
         }
@@ -441,6 +533,13 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, wake: Wake) {
         match wake {
             Wake::Launch => self.launch(event_loop),
+            Wake::Open(path) => self.open_file(event_loop, &path),
+            Wake::Arrived(dir) => {
+                for i in (0..self.wins.len()).rev() {
+                    let action = self.wins[i].view.files_arrived(&dir);
+                    self.apply(event_loop, i, action);
+                }
+            }
             Wake::Share(on) => self.share_switched(on),
             Wake::Net(link, net) => self.net(event_loop, link, net),
         }
@@ -497,9 +596,16 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
                 if state == ElementState::Pressed {
                     return self.press(event_loop, i, button);
                 }
+                let dragging = win.resizing.is_none() && win.moving.is_none();
                 win.resizing = None;
                 win.moving = None;
-                Input::Release { button }
+                if dragging {
+                    self.drop_elsewhere(event_loop, i);
+                }
+                let Some(i) = self.index(id) else {
+                    return;
+                };
+                return self.handle(event_loop, i, Input::Release { button });
             }
             WindowEvent::MouseWheel { delta, .. } => Input::Wheel(wheel_lines(delta)),
             WindowEvent::Focused(focused) => {
@@ -517,5 +623,31 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
             _ => return,
         };
         self.handle(event_loop, i, input);
+    }
+}
+
+/// Elements `i` and `j` of `items`, both mutable; `i` and `j` differ.
+fn two<T>(items: &mut [T], i: usize, j: usize) -> (&mut T, &mut T) {
+    if i < j {
+        let (low, high) = items.split_at_mut(j);
+        (&mut low[i], &mut high[0])
+    } else {
+        let (low, high) = items.split_at_mut(i);
+        (&mut high[0], &mut low[j])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::two;
+
+    #[test]
+    fn two_elements_either_way() {
+        let cases = [(0, 2, ('a', 'c')), (2, 0, ('c', 'a')), (1, 2, ('b', 'c'))];
+        for (i, j, want) in cases {
+            let mut items = ['a', 'b', 'c'];
+            let (a, b) = two(&mut items, i, j);
+            assert_eq!((*a, *b), want, "{i} {j}");
+        }
     }
 }

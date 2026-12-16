@@ -35,6 +35,7 @@
 //! ```
 
 use std::fmt;
+use std::path::Path;
 
 use crate::canvas::Canvas;
 use crate::input::Input;
@@ -158,6 +159,33 @@ pub trait View: Sized {
     /// runs. None unless the view makes one.
     fn new_window(&mut self) -> Option<Self> {
         None
+    }
+
+    /// Opens the file at `path` for another application, a file
+    /// manager's double click: [`Action::Open`] with a window on it, or
+    /// [`Action::Replace`] if this window is new and empty. With
+    /// [`crate::frontend::open_with`] it reaches the window used last,
+    /// or the last one closed. None, the default, opens nothing; the
+    /// application then says that it opens no files this way.
+    fn open_file(&mut self, _path: &Path) -> Action<Self> {
+        Action::None
+    }
+
+    /// Something dragged out of `from`, another window of this
+    /// application, was let go at `x`, `y` in this one: a file manager's
+    /// files dropped into another directory. `from` learns of the end of
+    /// its drag after this, with [`Input::Release`]. Nothing happens
+    /// unless the view takes drops.
+    fn drop_from(&mut self, _from: &mut Self, _x: i32, _y: i32) -> Action<Self> {
+        Action::None
+    }
+
+    /// Uploaded files arrived in `dir`, in the browser: from the page's
+    /// upload field or a drop on the page (into the home directory), or
+    /// [`crate::frontend::upload`]. Nothing happens unless the view
+    /// shows directories.
+    fn files_arrived(&mut self, _dir: &Path) -> Action<Self> {
+        Action::None
     }
 
     /// What brings this window back after the page reloads, handed to

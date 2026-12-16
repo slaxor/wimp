@@ -47,6 +47,23 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
     storage()?.remove_item(&key(FILE, path)).map_err(js_error)
 }
 
+/// The home directory and the root stay.
+pub fn remove_dir(path: &Path) -> io::Result<()> {
+    if !is_dir(path) {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    if path.parent().is_none() || path == Path::new(HOME) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{} stays", path.display()),
+        ));
+    }
+    if !list(path)?.is_empty() {
+        return Err(io::ErrorKind::DirectoryNotEmpty.into());
+    }
+    storage()?.remove_item(&key(DIR, path)).map_err(js_error)
+}
+
 pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
     if !is_dir(dir) {
         return Err(io::ErrorKind::NotFound.into());

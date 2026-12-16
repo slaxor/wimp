@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: scripts/gitea-push.sh desktop-web image/push.sh desktop
       - run: scripts/gitea-push.sh wimp-relay relay/push.sh
-      - if: github.ref == 'refs/heads/master'
+      - if: github.ref_name == 'master'
         run: scripts/testing-rollout.sh riscos wimp-relay
         env:
           TESTING_KUBECONFIG: ${{ secrets.TESTING_KUBECONFIG }}

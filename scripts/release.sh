@@ -27,7 +27,8 @@
 #   recommends=(lilypond)           optional
 #
 # and provides packaging/<app>.desktop, optionally packaging/<app>.xml
-# (shared-mime-info) for its file types. The packages' license is the
+# (shared-mime-info) for its file types and packaging/icon.svg (the
+# .desktop file's Icon=<app>). The packages' license is the
 # Cargo package's.
 #
 #   release.sh
@@ -130,6 +131,10 @@ nfpm_config() {
   echo "    file_info: { mode: 0755 }"
   echo "  - src: packaging/${app}.desktop"
   echo "    dst: /usr/share/applications/${app}.desktop"
+  if [[ -f packaging/icon.svg ]]; then
+    echo "  - src: packaging/icon.svg"
+    echo "    dst: /usr/share/icons/hicolor/scalable/apps/${app}.svg"
+  fi
   if [[ -f "packaging/${app}.xml" ]]; then
     echo "  - src: packaging/${app}.xml"
     echo "    dst: /usr/share/mime/packages/${app}.xml"

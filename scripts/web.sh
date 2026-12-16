@@ -33,15 +33,21 @@ ensure_bindgen() {
 # Writes the page that starts <binary>.js into <dir>: no inline script
 # or style, so a server can forbid both (Content-Security-Policy).
 # start.js waits for the start, so that a desktop page importing it
-# knows the application listens for its events.
+# knows the application listens for its events. packaging/icon.svg, if
+# the application has one, comes along: the desktop page shows it.
 page() {
-  local binary="$1" dir="$2"
+  local binary="$1" dir="$2" favicon=""
+  if [[ -f packaging/icon.svg ]]; then
+    cp packaging/icon.svg "${dir}/icon.svg"
+    favicon='<link rel="icon" href="icon.svg">'
+  fi
   cat > "${dir}/index.html" <<EOF
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <title>${binary}</title>
+  ${favicon}
   <link rel="stylesheet" href="style.css">
   <script type="module" src="start.js"></script>
 </head>

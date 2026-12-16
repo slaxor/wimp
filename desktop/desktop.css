@@ -9,13 +9,28 @@ canvas { outline: none; }
 .wimp-crash input { width: 40em; margin-right: 8px; }
 
 #iconbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2147483647;
-  display: flex; justify-content: flex-end; gap: 8px; height: 76px; padding: 0 16px;
+  display: flex; gap: 8px; height: 76px; padding: 0 16px;
   background: #ddd; border-top: 2px solid #fff; box-shadow: 0 -1px 0 #333; }
-#iconbar .icon { display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 4px; min-width: 64px; border: 0; background: none;
-  font: 14px sans-serif; color: #000; cursor: pointer; }
-#iconbar .sprite { display: flex; align-items: center; justify-content: center;
-  width: 36px; height: 36px; background: #fff; color: #004499; font: bold 22px serif;
+#iconbar .running { display: flex; gap: 8px; margin-left: auto; }
+.icon { display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 4px; min-width: 64px; padding: 2px 4px; border: 0;
+  background: none; font: 14px sans-serif; color: #000; cursor: pointer; }
+.icon .sprite { width: 34px; height: 34px; }
+.icon .letter { display: flex; align-items: center; justify-content: center;
+  box-sizing: border-box; background: #fff; color: #004499; font: bold 22px serif;
   border: 2px solid; border-color: #fff #333 #333 #fff; }
-#iconbar .icon:hover .sprite { background: #eeeeb8; }
-#iconbar .icon.starting .sprite { color: #999; }
+.icon .label { padding: 0 3px; }
+#iconbar .icon:hover .sprite { filter: brightness(1.08); }
+.icon.starting .sprite { opacity: .4; }
+.icon.selected .label { background: #000; color: #fff; }
+
+.window { position: fixed; left: 64px; top: 64px; min-width: 320px;
+  border: 1px solid #000; background: #ddd; box-shadow: 2px 2px 0 #333; }
+.window .title { display: flex; align-items: center; height: 22px; background: #ccc;
+  border-bottom: 1px solid #000; cursor: move; user-select: none; }
+.window .title .name { flex: 1; text-align: center; pointer-events: none; }
+.window .close { width: 22px; height: 22px; padding: 0; border: 0; border-right: 1px solid #000;
+  background: #ddd; cursor: pointer; }
+.window .close::before { content: "\00d7"; font: bold 16px sans-serif; }
+.window .work { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; min-height: 64px; }
+.window .work .icon { width: 88px; }

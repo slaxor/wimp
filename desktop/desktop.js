@@ -1,8 +1,10 @@
-// The desktop: an icon bar with the applications listed in apps.json,
-// each served from its own directory (/drawplus/, /zap/, ...). A click
-// on an icon starts the application; once it runs, a click asks it for
-// another window. Applications that kept windows before the page
-// reloaded start by themselves and bring them back. On a shared
+// The desktop: an icon bar and an Apps window with the applications
+// listed in apps.json, each served from its own directory (/drawplus/,
+// /zap/, ...) with its icon there as icon.svg. The Apps icon on the
+// left of the bar opens the Apps window; a double click in it starts an
+// application, which then shows on the right of the bar, where a click
+// asks it for another window. Applications that kept windows before the
+// page reloaded start by themselves and bring them back. On a shared
 // session's page (/<id>#<key>) every application starts, to show the
 // owner's windows. An application asks for another to open a file with
 // a wimp-run event, {app, path}: the page starts that one if needed and
@@ -13,7 +15,7 @@ const RUN_EVENT = "wimp-run";
 const OPEN_EVENT = "wimp-open";
 const SESSION = "wimp:session:";
 const SHARED_SESSION = /^\/[A-Za-z0-9_-]{43}$/;
-const started = new Set();
+const started = new Map();
 
 async function applications() {
   const answer = await fetch("apps.json", { cache: "no-cache" });
@@ -23,37 +25,57 @@ async function applications() {
   return answer.json();
 }
 
-function icon(app) {
-  const button = document.createElement("button");
-  const sprite = document.createElement("span");
-  const label = document.createElement("span");
-  button.className = "icon";
-  button.title = `Start ${app.title}`;
-  sprite.className = "sprite";
-  sprite.textContent = app.title.slice(0, 1).toUpperCase();
-  label.className = "label";
-  label.textContent = app.title;
+function element(tag, className) {
+  const made = document.createElement(tag);
+  made.className = className;
+  return made;
+}
+
+// The application's icon.svg; its initial while that does not load.
+function sprite(app) {
+  const image = element("img", "sprite");
+  image.src = `${app.name}/icon.svg`;
+  image.alt = "";
+  image.addEventListener("error", () => {
+    const letter = element("span", "sprite letter");
+    letter.textContent = app.title.slice(0, 1).toUpperCase();
+    image.replaceWith(letter);
+  });
+  return image;
+}
+
+function icon(sprite, title, hint) {
+  const button = element("button", "icon");
+  const label = element("span", "label");
+  button.title = hint;
+  label.textContent = title;
   button.append(sprite, label);
-  button.addEventListener("click", () => launch(app, button));
   return button;
 }
 
-async function launch(app, button) {
+// Asks a running application for a window, or starts it.
+async function launch(app) {
   if (started.has(app.name)) {
     document.dispatchEvent(new CustomEvent(LAUNCH_EVENT, { detail: app.name }));
     return;
   }
-  await start(app, button);
+  await start(app);
 }
 
-// Imports the application's start.js, which returns once it listens.
-async function start(app, button) {
-  started.add(app.name);
+// Imports the application's start.js, which returns once it listens,
+// with its icon on the bar meanwhile and from then on.
+async function start(app) {
+  const button = icon(sprite(app), app.title, `New ${app.title} window`);
   button.classList.add("starting");
+  button.addEventListener("click", () => launch(app));
+  document.getElementById("running").append(button);
+  const loading = import(`./${app.name}/start.js`);
+  started.set(app.name, loading);
   try {
-    await import(`./${app.name}/start.js`);
+    await loading;
   } catch (error) {
     started.delete(app.name);
+    button.remove();
     console.error(`${app.title}: ${error}`);
   } finally {
     button.classList.remove("starting");
@@ -69,31 +91,100 @@ function keptWindows(app) {
   }
 }
 
+// Above every window of the applications, which stack by z-index.
+function raise(win) {
+  const tops = [...document.querySelectorAll("canvas")].map((c) => Number(c.style.zIndex) || 0);
+  win.style.zIndex = String(Math.max(0, ...tops) + 1);
+}
+
+// Moves `win` with the pointer while it holds `handle`.
+function draggable(win, handle) {
+  handle.addEventListener("pointerdown", (down) => {
+    if (down.target !== handle) {
+      return;
+    }
+    const grab = { x: down.clientX - win.offsetLeft, y: down.clientY - win.offsetTop };
+    const follow = (move) => {
+      win.style.left = `${move.clientX - grab.x}px`;
+      win.style.top = `${move.clientY - grab.y}px`;
+    };
+    handle.setPointerCapture(down.pointerId);
+    handle.addEventListener("pointermove", follow);
+    handle.addEventListener("lostpointercapture", () => handle.removeEventListener("pointermove", follow), {
+      once: true,
+    });
+  });
+}
+
+// The Apps window: a Select click picks an icon, a double click starts
+// its application.
+function appsWindow(apps) {
+  const win = element("section", "window");
+  const title = element("header", "title");
+  const close = element("button", "close");
+  const name = element("span", "name");
+  const work = element("div", "work");
+  win.hidden = true;
+  close.title = "Close";
+  name.textContent = "Apps";
+  title.append(close, name);
+  for (const app of apps) {
+    const button = icon(sprite(app), app.title, `Double click: start ${app.title}`);
+    button.addEventListener("click", () => {
+      work.querySelectorAll(".selected").forEach((b) => b.classList.remove("selected"));
+      button.classList.add("selected");
+    });
+    button.addEventListener("dblclick", () => launch(app));
+    work.append(button);
+  }
+  win.append(title, work);
+  close.addEventListener("click", () => (win.hidden = true));
+  win.addEventListener("pointerdown", () => raise(win));
+  draggable(win, title);
+  return win;
+}
+
+function appsIcon(win) {
+  const image = element("img", "sprite");
+  image.src = "apps.svg";
+  image.alt = "";
+  const button = icon(image, "Apps", "Open the Apps window");
+  button.addEventListener("click", () => {
+    win.hidden = false;
+    raise(win);
+  });
+  return button;
+}
+
 // Cancels the event when it names an application of this page, which
 // tells the sender it arrived; the file opens once the application runs.
-function listenForRun(apps, icons) {
+function listenForRun(apps) {
   document.addEventListener(RUN_EVENT, (event) => {
-    const i = apps.findIndex((app) => app.name === event.detail.app);
-    if (i < 0) {
+    const app = apps.find((a) => a.name === event.detail.app);
+    if (!app) {
       return;
     }
     event.preventDefault();
-    const app = apps[i];
-    const ready = started.has(app.name) ? Promise.resolve() : start(app, icons[i]);
-    ready.then(() =>
-      document.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: event.detail })),
-    );
+    if (!started.has(app.name)) {
+      start(app);
+    }
+    started
+      .get(app.name)
+      .then(() => document.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: event.detail })));
   });
 }
 
 const bar = document.getElementById("iconbar");
 try {
   const apps = await applications();
-  const icons = apps.map(icon);
-  bar.append(...icons);
-  listenForRun(apps, icons);
+  const win = appsWindow(apps);
+  const running = element("div", "running");
+  running.id = "running";
+  document.body.append(win);
+  bar.append(appsIcon(win), running);
+  listenForRun(apps);
   const guest = SHARED_SESSION.test(location.pathname) && location.hash.length > 1;
-  apps.forEach((app, i) => (guest || keptWindows(app)) && launch(app, icons[i]));
+  apps.filter((app) => guest || keptWindows(app)).forEach(start);
 } catch (error) {
   bar.textContent = String(error);
 }

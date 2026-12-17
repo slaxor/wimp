@@ -23,6 +23,8 @@
 #[cfg_attr(target_arch = "wasm32", path = "web/mod.rs")]
 pub(crate) mod backend;
 #[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) mod mounts;
+#[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) mod multipart;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod s3;
@@ -30,7 +32,27 @@ mod s3;
 pub(crate) mod sigv4;
 
 #[cfg(target_arch = "wasm32")]
+pub use mounts::{Mount, Mounts};
+#[cfg(target_arch = "wasm32")]
 pub use s3::Shared;
+
+/// The browser's mount table: which top-level directories are buckets.
+/// The problems, with their lines, if the file does not read.
+#[cfg(target_arch = "wasm32")]
+pub fn mounts() -> Result<Mounts, Vec<String>> {
+    backend::shared::mounts()
+}
+
+/// Makes `mounts` the browser's mount table.
+#[cfg(target_arch = "wasm32")]
+pub fn set_mounts(mounts: &Mounts) -> io::Result<()> {
+    backend::shared::save_mounts(mounts)
+}
+
+/// Where the browser keeps its mount table, a file like any other: it
+/// can be downloaded, and edited.
+#[cfg(target_arch = "wasm32")]
+pub const MOUNTS_FILE: &str = backend::shared::FILE;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -42,7 +64,7 @@ pub(crate) fn as_chars(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| char::from(b)).collect()
 }
 
-/// An upload to the shared space begun and not finished: choosing the
+/// An upload to a mount begun and not finished: choosing the
 /// same file again for the same directory continues it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unfinished {
@@ -54,8 +76,7 @@ pub struct Unfinished {
     pub size: u64,
 }
 
-/// The unfinished uploads to `dir`: only the browser's shared space has
-/// any.
+/// The unfinished uploads to `dir`: only the browser's mounts have any.
 pub fn unfinished_uploads(dir: impl AsRef<Path>) -> Vec<Unfinished> {
     backend::unfinished_uploads(dir.as_ref())
 }
@@ -66,7 +87,7 @@ pub fn abandon_upload(path: impl AsRef<Path>) -> io::Result<()> {
 }
 
 /// The largest file that can be stored in `dir`, in bytes: in the
-/// browser, what local storage or one request to the shared space takes.
+/// browser, what local storage or a mount takes.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn largest_file(dir: &Path) -> u64 {
     backend::largest_file(dir)
@@ -239,7 +260,7 @@ pub fn current_dir() -> Option<PathBuf> {
 }
 
 /// Hands the saved file at `path` to the user: in the browser as a
-/// download. Natively, and in the browser's shared space, it already is
+/// download. Natively, and in the browser's mounts, it already is
 /// where the user keeps files, so nothing happens.
 pub fn download(path: impl AsRef<Path>) -> io::Result<()> {
     backend::download(path.as_ref())

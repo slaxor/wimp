@@ -120,8 +120,8 @@
 //!
 //! Built for `wasm32-unknown-unknown`, each window is a canvas on the
 //! page, moved and stacked by its furniture, and [`store`] keeps files in
-//! the browser's local storage, with uploads, downloads and an optional
-//! shared space on an S3 server. The application code stays the same;
+//! the browser's local storage, with uploads, downloads and buckets on S3
+//! servers mounted as top-level directories. The application code stays the same;
 //! `scripts/web.sh` builds the page. Several applications can share one
 //! page, wimp's `desktop/`, started from its icon bar; it asks a running
 //! one for more windows with [`View::new_window`](app::View::new_window).

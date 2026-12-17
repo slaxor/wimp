@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The parts of talking to an S3 server that need no network: the
-//! settings of the shared space and reading S3's XML answers.
+//! settings of a bucket and reading S3's XML answers.
 
 use super::Entry;
 
-/// Where the shared space is and the key that may use it.
+/// A bucket, where in it a space starts, and the key that may use it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Shared {
     /// The server, e.g. `https://s3.example.org`.
     pub endpoint: String,
     /// The bucket holding the shared files.
     pub bucket: String,
+    /// Where in the bucket the space starts, without `/` at either end:
+    /// empty for all of it.
+    pub prefix: String,
     /// The S3 region; Garage's default is `garage`.
     pub region: String,
     /// The key ID requests are signed with.
@@ -29,6 +32,7 @@ impl Shared {
             match name.trim() {
                 "endpoint" => shared.endpoint = value,
                 "bucket" => shared.bucket = value,
+                "prefix" => shared.prefix = value.trim_matches('/').to_owned(),
                 "region" => shared.region = value,
                 "access_key" => shared.access_key = value,
                 "secret_key" => shared.secret_key = value,
@@ -49,9 +53,27 @@ impl Shared {
     /// The settings as [`Shared::parse`] reads them.
     pub fn to_text(&self) -> String {
         format!(
-            "endpoint = {}\nbucket = {}\nregion = {}\naccess_key = {}\nsecret_key = {}\n",
-            self.endpoint, self.bucket, self.region, self.access_key, self.secret_key
+            "endpoint = {}\nbucket = {}\nprefix = {}\nregion = {}\naccess_key = {}\nsecret_key = {}\n",
+            self.endpoint, self.bucket, self.prefix, self.region, self.access_key, self.secret_key
         )
+    }
+
+    /// The bucket, and where in it the space starts: `shared/projects`.
+    pub fn place(&self) -> String {
+        match self.prefix.as_str() {
+            "" => self.bucket.clone(),
+            prefix => format!("{}/{prefix}", self.bucket),
+        }
+    }
+
+    /// The bucket's name for `key`, which is relative to the space:
+    /// `""` is the space itself, a key ending in `/` a directory.
+    pub fn in_bucket(&self, key: &str) -> String {
+        match (self.prefix.is_empty(), key.is_empty()) {
+            (true, _) => key.to_owned(),
+            (false, true) => format!("{}/", self.prefix),
+            (false, false) => format!("{}/{key}", self.prefix),
+        }
     }
 }
 
@@ -166,10 +188,36 @@ mod tests {
     }
 
     #[test]
+    fn keys_go_below_the_prefix() {
+        let cases = [
+            ("", "", ""),
+            ("", "a/b", "a/b"),
+            ("projects", "", "projects/"),
+            ("projects", "a/", "projects/a/"),
+            ("projects", "a/b", "projects/a/b"),
+        ];
+        for (prefix, key, want) in cases {
+            let space = Shared {
+                bucket: "shared".into(),
+                prefix: prefix.into(),
+                ..Shared::default()
+            };
+            assert_eq!(space.in_bucket(key), want, "{prefix} {key}");
+            let place = if prefix.is_empty() {
+                "shared".to_owned()
+            } else {
+                format!("shared/{prefix}")
+            };
+            assert_eq!(space.place(), place, "{prefix}");
+        }
+    }
+
+    #[test]
     fn settings_need_endpoint_bucket_and_key() {
         let complete = Shared {
             endpoint: "https://objs.m11s.de".into(),
             bucket: "shared".into(),
+            prefix: "noten".into(),
             region: "garage".into(),
             access_key: "GK1".into(),
             secret_key: "s3cr3t".into(),
@@ -182,6 +230,7 @@ mod tests {
                 Some(Shared {
                     endpoint: "https://x".into(),
                     bucket: "b".into(),
+                    prefix: String::new(),
                     region: String::new(),
                     access_key: "k".into(),
                     secret_key: "s=1".into(),

@@ -66,7 +66,7 @@ in its `apps.json`, each served from its own directory (`/drawplus/`,
 ...). A click loads the application; once it runs, a click asks it for
 a new window (`View::new_window`). Applications that kept windows start
 by themselves when the page loads. The applications share the page, so
-they share local storage, the clipboard and the shared space, and their
+they share local storage, the clipboard and the mounts, and their
 windows stack among each other. `just desktop` tries it with the demo;
 the CI pushes the page as `<owner>/desktop-web` to Gitea's registry on
 a version tag, with `apps.json` meant to come from the deployment.
@@ -158,17 +158,47 @@ whose hash is the id. It goes behind the same host as the desktop page
 The CI pushes it as `<owner>/wimp-relay` to Gitea's registry on a
 version tag.
 
-### Shared space
+### Mounts
 
-The "Shared space" form above the windows makes `/shared` a bucket on
-an S3 server such as Garage, for everyone who sets up the same bucket.
-The settings, key included, stay in that browser. Requests are signed
-(SigV4) and synchronous: the page waits while one runs. Whoever saves
-last wins. The bucket needs CORS for the page's origin:
+In the browser, `/home` is local storage, and every other top-level
+directory can be a mount: a bucket on an S3 server such as Garage, or
+the part of one below a prefix, for everyone who mounts the same
+bucket. The mount table is a file, `/home/.config/wimp/mounts`, with
+one section per mount:
+
+```ini
+[shared]
+type = s3
+endpoint = https://objs.example.org
+bucket = shared
+region = garage
+access_key = GK31c2f218a2e44f485b94239e
+secret_key = b892c0665f0ada8a4755dae98baa3b133590e11dae3bcc1f
+
+[projects]
+type = s3
+endpoint = https://objs.example.org
+bucket = shared
+prefix = projects
+access_key = GK31c2f218a2e44f485b94239e
+secret_key = b892c0665f0ada8a4755dae98baa3b133590e11dae3bcc1f
+```
+
+The "Mounts" form above the windows connects or forgets one mount,
+imports a whole table from a file and exports the table as one, so
+that the next browser needs no typing. The table, keys included, stays
+in that browser; whoever has the exported file has the keys. Settings
+of the single shared space of earlier versions become `/shared` the
+first time the table is read. Natively the filesystem mounts what it
+mounts.
+
+Requests are signed (SigV4) and synchronous: the page waits while one
+runs. Whoever saves last wins. Large files go up in parts and continue
+where they stopped. The bucket needs CORS for the page's origin:
 
 ```sh
 rule() {
-  printf '{"AllowedOrigins":["%s"],"AllowedMethods":["GET","PUT","HEAD","DELETE"],"AllowedHeaders":["authorization","x-amz-content-sha256","x-amz-date"]}' "$1"
+  printf '{"AllowedOrigins":["%s"],"AllowedMethods":["GET","PUT","POST","HEAD","DELETE"],"AllowedHeaders":["authorization","x-amz-content-sha256","x-amz-date","content-type"],"ExposeHeaders":["etag"]}' "$1"
 }
 aws s3api put-bucket-cors --endpoint-url https://objs.example.org --bucket shared \
   --cors-configuration "{\"CORSRules\":[$(rule https://drawplus.example.org),$(rule https://zap.example.org)]}"
@@ -211,7 +241,7 @@ garage bucket info crashes        # the key: write only, no read
 ```
 
 The browser versions also need CORS on the bucket for their origins,
-the same way as for the shared space below, and the page's
+the same way as for the mounts above, and the page's
 `CONNECT_SRC` must allow the endpoint. Read the reports with any S3
 client and the admin key, e.g. `aws s3 sync s3://crashes ./crashes`.
 Release builds should keep their symbols (`strip = "debuginfo"`), or

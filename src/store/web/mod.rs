@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The store in the browser: local storage, except for `/shared` once a
-//! shared space is set up, which is a bucket on an S3 server.
+//! The store in the browser: local storage, except for the top-level
+//! directories the mount table makes buckets on S3 servers.
 
 mod local;
-mod shared;
+pub(crate) mod shared;
 pub(crate) mod transfer;
 
 use std::io;
@@ -13,7 +13,6 @@ use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, Url};
 
 use super::Entry;
-use super::s3::Shared;
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
     match shared::at(path) {
@@ -25,7 +24,7 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
 /// Local storage holds about 5 MB for the whole page, at a character a
 /// byte; larger files never fit.
 const LOCAL_LARGEST: u64 = 5 * 1024 * 1024;
-/// Files to the shared space go in parts (see [`transfer`]): S3 takes up
+/// Files to a mount go in parts (see [`transfer`]): S3 takes up
 /// to 5 TiB.
 const SHARED_LARGEST: u64 = 5 * 1024 * 1024 * 1024 * 1024;
 
@@ -37,7 +36,7 @@ pub fn largest_file(dir: &Path) -> u64 {
     }
 }
 
-/// Whether `path` is in the shared space.
+/// Whether `path` is in a mount.
 pub fn is_shared(path: &Path) -> bool {
     shared::at(path).is_some()
 }
@@ -83,7 +82,7 @@ pub fn remove_dir(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Neither local storage nor the shared space renames: the store copies
+/// Neither local storage nor a mount renames: the store copies
 /// and removes instead.
 pub fn rename(_from: &Path, _to: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
@@ -101,11 +100,13 @@ pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         return space.list(&key);
     }
     let mut entries = local::list(dir)?;
-    if dir.parent().is_none() && Shared::load().is_some() {
-        entries.push(Entry {
-            name: Shared::MOUNT.trim_start_matches('/').into(),
+    if dir.parent().is_none() {
+        let mounts = shared::mounts().unwrap_or_default();
+        entries.retain(|e| mounts.get(&e.name).is_none());
+        entries.extend(mounts.names().map(|name| Entry {
+            name: name.into(),
             dir: true,
-        });
+        }));
     }
     Ok(entries)
 }
@@ -132,10 +133,10 @@ pub fn current_dir() -> Option<PathBuf> {
     home()
 }
 
-/// A file in the shared space is already kept off the page, like a
-/// native one: only local storage's files are downloaded.
+/// A file in a mount is already kept off the page, like a native one:
+/// only local storage's files are downloaded.
 pub fn download(path: &Path) -> io::Result<()> {
-    if path.starts_with(Shared::MOUNT) {
+    if is_shared(path) {
         return Ok(());
     }
     let url = blob_url(path, "application/octet-stream")?;

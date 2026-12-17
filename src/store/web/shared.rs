@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The shared space: `/shared` as a bucket on an S3 server such as
-//! Garage, so that several browsers see the same files. Its settings
-//! are a local file, `CONFIG`; the page has a form for them. Requests
-//! are synchronous, so the store stays synchronous and the page waits
-//! while one runs. Whoever saves last wins.
+//! The buckets mounted as top-level directories (see
+//! [`crate::store::Mounts`]). The table is a file in the home
+//! directory, [`FILE`]; settings kept before there were mounts become
+//! its `/shared`. Requests are synchronous, so the store stays
+//! synchronous and the page waits while one runs. Whoever saves last
+//! wins.
 
 use std::io;
 use std::path::Path;
@@ -12,16 +13,47 @@ use web_sys::{Url, XmlHttpRequest};
 
 use super::{js_error, local};
 use crate::store::Entry;
+use crate::store::mounts::Mounts;
 use crate::store::s3::{self, Shared};
 use crate::store::sigv4::{self, Request, Signer};
 
-const CONFIG: &str = "/home/.config/wimp/shared";
+/// Where the mount table is kept.
+pub const FILE: &str = "/home/.config/wimp/mounts";
+/// Where the one shared space was set up before there were mounts.
+const OLD: &str = "/home/.config/wimp/shared";
 
-/// The shared space and the object key for `path`, if `path` is in it.
+/// The space `path` is in and the key of `path` in it, if `path` is in
+/// a mount.
 pub fn at(path: &Path) -> Option<(Shared, String)> {
-    let rest = path.strip_prefix(Shared::MOUNT).ok()?;
-    let key = rest.to_string_lossy().into_owned();
-    Some((Shared::load()?, key))
+    let mounts = mounts().ok()?;
+    let (mount, key) = mounts.at(path)?;
+    Some((mount.space.clone(), key))
+}
+
+/// The mount table: none while there is no file, the problems if it
+/// does not read.
+pub fn mounts() -> Result<Mounts, Vec<String>> {
+    match text(FILE) {
+        Some(table) => Mounts::parse(&table),
+        None => Ok(migrated().unwrap_or_default()),
+    }
+}
+
+/// Keeps `mounts` as the table.
+pub fn save_mounts(mounts: &Mounts) -> io::Result<()> {
+    local::write(Path::new(FILE), mounts.to_text().as_bytes())
+}
+
+/// The old settings as a table, written down in their place.
+fn migrated() -> Option<Mounts> {
+    let mounts = Mounts::from_shared(Shared::parse(&text(OLD)?)?);
+    save_mounts(&mounts).ok()?;
+    local::remove_file(Path::new(OLD)).ok()?;
+    Some(mounts)
+}
+
+fn text(file: &str) -> Option<String> {
+    String::from_utf8(local::read(Path::new(file)).ok()?).ok()
 }
 
 struct Response {
@@ -30,27 +62,6 @@ struct Response {
 }
 
 impl Shared {
-    /// Where the shared space appears in the store.
-    pub const MOUNT: &'static str = "/shared";
-
-    /// The shared space as last set up, if it is.
-    pub fn load() -> Option<Shared> {
-        local::read(Path::new(CONFIG))
-            .ok()
-            .and_then(|bytes| String::from_utf8(bytes).ok())
-            .and_then(|text| Shared::parse(&text))
-    }
-
-    /// Keeps these settings for the next requests and page loads.
-    pub fn save(&self) -> io::Result<()> {
-        local::write(Path::new(CONFIG), self.to_text().as_bytes())
-    }
-
-    /// Takes the shared space away; its files stay on the server.
-    pub fn forget() -> io::Result<()> {
-        local::remove_file(Path::new(CONFIG))
-    }
-
     /// The object `key`.
     pub fn get(&self, key: &str) -> io::Result<Vec<u8>> {
         Ok(self.request("GET", key, &[], &[])?.body)
@@ -89,7 +100,7 @@ impl Shared {
         if key.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "the shared space stays",
+                "a mount stays: take it away in the mount table",
             ));
         }
         if !self.list(key)?.is_empty() {
@@ -143,12 +154,13 @@ impl Shared {
         delimiter: Option<&str>,
         token: Option<&str>,
     ) -> io::Result<(Vec<Entry>, Option<String>)> {
-        let mut query = vec![("list-type", "2"), ("prefix", prefix)];
+        let prefix = self.in_bucket(prefix);
+        let mut query = vec![("list-type", "2"), ("prefix", prefix.as_str())];
         query.extend(delimiter.map(|d| ("delimiter", d)));
         query.extend(token.map(|t| ("continuation-token", t)));
         let body = self.request("GET", "", &query, &[])?.body;
         let xml = String::from_utf8_lossy(&body);
-        Ok((s3::listed(&xml, prefix), s3::next_token(&xml)))
+        Ok((s3::listed(&xml, &prefix), s3::next_token(&xml)))
     }
 
     /// Sends a signed request for the object `key` (the bucket for an
@@ -186,7 +198,7 @@ impl Shared {
         let path = if key.is_empty() {
             format!("/{}", self.bucket)
         } else {
-            format!("/{}/{key}", self.bucket)
+            format!("/{}/{}", self.bucket, self.in_bucket(key))
         };
         let time = now();
         let request = Request {
@@ -242,7 +254,7 @@ fn send(url: &str, method: &str, body: &[u8], headers: &[(&str, String)]) -> io:
         xhr.send_with_opt_u8_array(Some(body))
     };
     sent.map_err(|_| {
-        io::Error::other("no answer from the shared space: unreachable, or it refused the key")
+        io::Error::other("no answer from the bucket's server: unreachable, or it refused the key")
     })?;
     let text = xhr.response_text().map_err(js_error)?.unwrap_or_default();
     Ok(Response {
@@ -264,5 +276,5 @@ fn now() -> String {
 
 fn failure(response: &Response) -> String {
     s3::message(&String::from_utf8_lossy(&response.body))
-        .unwrap_or_else(|| format!("shared space answered {}", response.status))
+        .unwrap_or_else(|| format!("the bucket's server answered {}", response.status))
 }

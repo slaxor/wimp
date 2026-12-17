@@ -5,7 +5,7 @@
 //! of the site share it (reading the browser's needs asynchronous
 //! permission prompts). Above the windows an upload field and the page as
 //! drop target bring files into the home directory of [`crate::store`],
-//! and a form sets up its shared space. On a desktop page several
+//! and a form sets up its mounts. On a desktop page several
 //! applications share the page: the first adds the bar, a `wimp-launch`
 //! event asks one for a new window.
 
@@ -36,7 +36,8 @@ pub use share::{Link, connect, nonce, owner, role, share_status};
 use super::Wake;
 use super::session::Place;
 use crate::clipboard::Clipboard;
-use crate::store::{self, Shared};
+use crate::store::mounts::valid_name;
+use crate::store::{self, Mount, Mounts, Shared};
 
 /// What a desktop page sends to open a window (see `listen_for_launch`).
 const LAUNCH_EVENT: &str = "wimp-launch";
@@ -55,14 +56,19 @@ const MARGIN: f64 = 8.0;
 const CASCADE_STEP: f64 = 24.0;
 const CASCADE: usize = 10;
 
-/// The fields of the shared space form: name and placeholder.
-const SHARED_FIELDS: [(&str, &str); 5] = [
+/// The fields of the mounts form: setting and placeholder.
+const MOUNT_FIELDS: [(&str, &str); 7] = [
+    ("name", "directory, e.g. shared"),
     ("endpoint", "https://objs.example.org"),
     ("bucket", "bucket"),
+    ("prefix", "prefix in the bucket (optional)"),
     ("region", "garage"),
     ("access_key", "access key id"),
     ("secret_key", "secret key"),
 ];
+
+/// The mounts form's fields, by setting.
+type Fields = Rc<Vec<(&'static str, HtmlInputElement)>>;
 
 thread_local! {
     /// Tells the event loop when uploaded files have arrived.
@@ -300,8 +306,8 @@ fn set_z(canvas: &HtmlElement, z: i32) {
     }
 }
 
-/// The bar first on the page: upload field, status line and the shared
-/// space form.
+/// The bar first on the page: upload field, status line and the mounts
+/// form.
 /// Another application on the same page only adds its crash reports.
 fn add_bar() -> Result<(), JsValue> {
     let document = document().ok_or("no document")?;
@@ -318,7 +324,7 @@ fn add_bar() -> Result<(), JsValue> {
     status.set_text_content(Some(&format!("Files go to {}", home().display())));
     add_uploads(&document, &bar, &status)?;
     bar.append_with_node_1(&status)?;
-    add_shared_form(&document, &bar, &status)?;
+    add_mounts_form(&document, &bar, &status)?;
     share::add_share(&document, &bar)?;
     for file in crate::crash::pending() {
         add_crash_report(&document, &bar, file)?;
@@ -373,53 +379,193 @@ pub fn upload(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The shared space form, folded away: the fields filled in from the
-/// settings in use except the secret, which stays unless a new one is
-/// typed.
-fn add_shared_form(
+/// The mounts form, folded away: one mount's settings, filled in from
+/// the table when its name is typed (all but the secret, which stays
+/// unless a new one is typed), and the whole table imported from a file
+/// or downloaded as one.
+fn add_mounts_form(
     document: &Document,
     bar: &HtmlElement,
     status: &HtmlElement,
 ) -> Result<(), JsValue> {
     let form = element::<HtmlElement>(document, "details")?;
-    form.set_id("wimp-shared");
+    form.set_id("wimp-mounts");
     let summary = element::<HtmlElement>(document, "summary")?;
-    summary.set_text_content(Some("Shared space"));
+    summary.set_text_content(Some("Mounts"));
     form.append_with_node_1(&summary)?;
-    let mut known = Shared::load();
-    let mut inputs = Vec::new();
-    for (name, placeholder) in SHARED_FIELDS {
+    let mut fields = Vec::new();
+    for (setting, placeholder) in MOUNT_FIELDS {
         let input = element::<HtmlInputElement>(document, "input")?;
         input.set_placeholder(placeholder);
-        match (name, known.as_mut()) {
-            ("secret_key", Some(_)) => input.set_placeholder("secret key (kept)"),
-            (_, Some(shared)) => input.set_value(field(shared, name)),
-            _ => {}
-        }
-        if name == "secret_key" {
+        if setting == "secret_key" {
             input.set_type("password");
         }
         form.append_with_node_1(&input)?;
-        inputs.push((name, input));
+        fields.push((setting, input));
     }
+    let fields: Fields = Rc::new(fields);
     let connect = button(document, "Connect")?;
     let forget = button(document, "Forget")?;
-    form.append_with_node_2(&connect, &forget)?;
+    let import = button(document, "Import\u{2026}")?;
+    let export = button(document, "Export")?;
+    let file = element::<HtmlInputElement>(document, "input")?;
+    file.set_type("file");
+    file.set_hidden(true);
+    form.append_with_node_4(&connect, &forget, &import, &export)?;
+    form.append_with_node_1(&file)?;
     bar.append_with_node_1(&form)?;
+    match store::mounts() {
+        Ok(mounts) => fill(&fields, mounts.0.first()),
+        Err(problems) => status.set_text_content(Some(&table_problems(&problems))),
+    }
 
-    let shown = status.clone();
-    let typed = inputs.clone();
+    let (name, filled) = (fields[0].1.clone(), Rc::clone(&fields));
+    listen(&name, "change", move |_: Event| {
+        if let Ok(mounts) = store::mounts() {
+            fill(&filled, mounts.get(&value(&filled, "name")));
+        }
+    })?;
+    let (shown, typed) = (status.clone(), Rc::clone(&fields));
     listen(&connect, "click", move |_: Event| {
         shown.set_text_content(Some(&connected(&typed)));
     })?;
-    let shown = status.clone();
+    let (shown, typed) = (status.clone(), Rc::clone(&fields));
     listen(&forget, "click", move |_: Event| {
-        let message = match Shared::forget() {
-            Ok(()) => "Shared space forgotten".to_owned(),
-            Err(e) => format!("Shared space: {e}"),
+        shown.set_text_content(Some(&forgotten(&value(&typed, "name"))));
+    })?;
+    let chooser = file.clone();
+    listen(&import, "click", move |_: Event| chooser.click())?;
+    let (shown, chosen) = (status.clone(), file.clone());
+    listen(&file, "change", move |_: Event| {
+        let Some(file) = chosen.files().and_then(|list| list.get(0)) else {
+            return;
+        };
+        let (shown, fields) = (shown.clone(), Rc::clone(&fields));
+        wasm_bindgen_futures::spawn_local(async move {
+            let text = wasm_bindgen_futures::JsFuture::from(file.text()).await;
+            let text = text.ok().and_then(|t| t.as_string());
+            shown.set_text_content(Some(&imported(text.as_deref(), &fields)));
+        });
+    })?;
+    let shown = status.clone();
+    listen(&export, "click", move |_: Event| {
+        let message = match store::download(store::MOUNTS_FILE) {
+            Ok(()) => "Mount table downloaded: it holds the keys, keep it safe".to_owned(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => "No mount table yet".to_owned(),
+            Err(e) => format!("Mount table: {e}"),
         };
         shown.set_text_content(Some(&message));
     })
+}
+
+/// Puts `mount`'s settings in the fields, the secret's place saying it
+/// is kept; without a mount the fields keep what was typed.
+fn fill(fields: &[(&str, HtmlInputElement)], mount: Option<&Mount>) {
+    let Some(Mount { name, space }) = mount else {
+        return;
+    };
+    let mut space = space.clone();
+    for (setting, input) in fields {
+        match *setting {
+            "name" => input.set_value(name),
+            "secret_key" => {
+                input.set_value("");
+                input.set_placeholder("secret key (kept)");
+            }
+            _ => input.set_value(setting_of(&mut space, setting)),
+        }
+    }
+}
+
+fn value(fields: &[(&str, HtmlInputElement)], setting: &str) -> String {
+    fields
+        .iter()
+        .find(|(s, _)| *s == setting)
+        .map(|(_, input)| input.value().trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// Mounts what the fields say, replacing the mount of that name, and
+/// says how that went. A table that would not read back is not kept.
+fn connected(fields: &[(&str, HtmlInputElement)]) -> String {
+    let name = value(fields, "name");
+    if let Err(problem) = valid_name(&name) {
+        return format!("Mount: {problem}");
+    }
+    let mut mounts = match store::mounts() {
+        Ok(mounts) => mounts,
+        Err(problems) => return table_problems(&problems),
+    };
+    let mut space = mounts
+        .get(&name)
+        .map(|m| m.space.clone())
+        .unwrap_or_default();
+    for (setting, _) in fields.iter().filter(|(s, _)| *s != "name") {
+        let typed = value(fields, setting);
+        if *setting != "secret_key" || !typed.is_empty() {
+            *setting_of(&mut space, setting) = match *setting {
+                "prefix" => typed.trim_matches('/').to_owned(),
+                _ => typed,
+            };
+        }
+    }
+    mounts.set(Mount {
+        name: name.clone(),
+        space: space.clone(),
+    });
+    if let Err(problems) = Mounts::parse(&mounts.to_text()) {
+        return table_problems(&problems);
+    }
+    let dir = Path::new("/").join(&name);
+    match store::set_mounts(&mounts).and_then(|()| store::list(&dir)) {
+        Ok(entries) => format!(
+            "{} is {} on {}: {} entries",
+            dir.display(),
+            space.place(),
+            space.endpoint,
+            entries.len()
+        ),
+        Err(e) => format!("{}: {e}", dir.display()),
+    }
+}
+
+/// Takes the mount `name` away and says so; its files stay.
+fn forgotten(name: &str) -> String {
+    let mut mounts = match store::mounts() {
+        Ok(mounts) => mounts,
+        Err(problems) => return table_problems(&problems),
+    };
+    if !mounts.remove(name) {
+        return format!("No mount {name}");
+    }
+    match store::set_mounts(&mounts) {
+        Ok(()) => format!("/{name} taken away; its files stay on the server"),
+        Err(e) => format!("Mount table: {e}"),
+    }
+}
+
+/// Makes the table in `text` the mount table, if it reads, and says
+/// which mounts there are now.
+fn imported(text: Option<&str>, fields: &[(&str, HtmlInputElement)]) -> String {
+    let Some(text) = text else {
+        return "Import: not a text file".to_owned();
+    };
+    let mounts = match Mounts::parse(text) {
+        Ok(mounts) => mounts,
+        Err(problems) => return table_problems(&problems),
+    };
+    if let Err(e) = store::set_mounts(&mounts) {
+        return format!("Mount table: {e}");
+    }
+    fill(fields, mounts.0.first());
+    match mounts.names().collect::<Vec<_>>() {
+        names if names.is_empty() => "No mounts".to_owned(),
+        names => format!("Mounted: /{}", names.join(", /")),
+    }
+}
+
+fn table_problems(problems: &[String]) -> String {
+    format!("Mount table: {}", problems.join("; "))
 }
 
 /// A report of an earlier crash, open: the text, a field for a comment,
@@ -459,35 +605,14 @@ fn add_crash_report(document: &Document, bar: &HtmlElement, file: PathBuf) -> Re
     })
 }
 
-/// Sets up the shared space from the form and says how that went.
-fn connected(inputs: &[(&str, HtmlInputElement)]) -> String {
-    let mut shared = Shared::load().unwrap_or_default();
-    for (name, input) in inputs {
-        let value = input.value().trim().to_owned();
-        if *name != "secret_key" || !value.is_empty() {
-            *field(&mut shared, name) = value;
-        }
-    }
-    let path = Path::new(Shared::MOUNT);
-    match shared.save().and_then(|()| store::list(path)) {
-        Ok(entries) => format!(
-            "{} is {} on {}: {} entries",
-            path.display(),
-            shared.bucket,
-            shared.endpoint,
-            entries.len()
-        ),
-        Err(e) => format!("Shared space: {e}"),
-    }
-}
-
-fn field<'a>(shared: &'a mut Shared, name: &str) -> &'a mut String {
-    match name {
-        "endpoint" => &mut shared.endpoint,
-        "bucket" => &mut shared.bucket,
-        "region" => &mut shared.region,
-        "access_key" => &mut shared.access_key,
-        _ => &mut shared.secret_key,
+fn setting_of<'a>(space: &'a mut Shared, setting: &str) -> &'a mut String {
+    match setting {
+        "endpoint" => &mut space.endpoint,
+        "bucket" => &mut space.bucket,
+        "prefix" => &mut space.prefix,
+        "region" => &mut space.region,
+        "access_key" => &mut space.access_key,
+        _ => &mut space.secret_key,
     }
 }
 

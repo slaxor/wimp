@@ -113,7 +113,7 @@ async fn upload(
     path: &Path,
     progress: Rc<dyn Fn(u64, u64)>,
 ) -> Result<(), String> {
-    let (space, key) = shared::at(path).ok_or("not in the shared space")?;
+    let (space, key) = shared::at(path).ok_or("not in a mount")?;
     let name = note_name(&space, &key);
     let size = file.size() as u64;
     let mut unfinished = match local::note(&name).and_then(|t| Unfinished::parse(&t)) {
@@ -213,9 +213,10 @@ fn keep(name: &str, unfinished: &Unfinished) -> Result<(), String> {
 
 fn note_prefix(space: &Shared) -> String {
     format!(
-        "{NOTE}{}/{}/",
+        "{NOTE}{}/{}/{}",
         space.endpoint.trim_end_matches('/'),
-        space.bucket
+        space.bucket,
+        space.in_bucket("")
     )
 }
 

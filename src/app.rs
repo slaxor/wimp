@@ -190,7 +190,7 @@ pub trait View: Sized {
     }
 
     /// `done` bytes of the file being uploaded to `path` are there, of
-    /// `total`, in the browser: large files go to the shared space in
+    /// `total`, in the browser: large files go to a mount in
     /// parts. Nothing happens unless the view shows directories.
     fn uploading(&mut self, _path: &Path, _done: u64, _total: u64) -> Action<Self> {
         Action::None

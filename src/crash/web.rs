@@ -42,6 +42,7 @@ pub(super) fn upload(to: &Destination, key: &str, body: &[u8]) -> io::Result<()>
     let bucket = Shared {
         endpoint: to.endpoint.into(),
         bucket: to.bucket.into(),
+        prefix: String::new(),
         region: to.region.into(),
         access_key: to.access_key.into(),
         secret_key: to.secret_key.into(),

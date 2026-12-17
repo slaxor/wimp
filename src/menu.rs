@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! RISC OS menus: grey title bar, white entries, inverted highlight,
 //! dotted separators, submenu arrows, ticks and shaded entries.
 

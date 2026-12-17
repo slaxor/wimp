@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
 # shellcheck shell=bash
 # Builds a release of a wimp application into dist/, run in the
 # application's checkout (from its CI, in the ci shell of its flake):

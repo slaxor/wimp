@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The store in the browser: local storage, except for `/shared` once a
 //! shared space is set up, which is a bucket on an S3 server.
 

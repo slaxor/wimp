@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The files applications keep: the filesystem natively, the browser's
 //! local storage on the web. The functions are the same for both; the
 //! browser adds that a saved file can be handed out with [`download`].

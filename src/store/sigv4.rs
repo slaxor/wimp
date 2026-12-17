@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! AWS Signature Version 4 for S3 requests the way Garage and other S3
 //! servers take them: path-style URLs, the headers `host`,
 //! `x-amz-content-sha256` and `x-amz-date` signed, the body hashed, or

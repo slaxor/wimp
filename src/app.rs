@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The application side of windows. A [`View`] is what one window shows
 //! and how it answers input; the [`Action`] it returns tells the windows'
 //! owner what else to do: draw again, close, open another window.

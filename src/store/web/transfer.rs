@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Large files to the shared space in parts, from the file the user
 //! chose: the browser reads each part from disk and sends it, so the
 //! bytes never pass through wasm. A part that fails is sent again after

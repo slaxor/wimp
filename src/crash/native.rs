@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Crash reports natively: the reports are shown by the program started
 //! again with `WIMP_CRASH_REPORTS` set, and sent over HTTPS.
 

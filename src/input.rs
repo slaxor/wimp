@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Toolkit-independent input events.
 //!
 //! The front end turns window system events into [`Input`]; applications

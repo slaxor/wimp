@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
 # shellcheck shell=bash
 # Restarts deployments of the testing environment, so that their pods
 # pull the image of the branch again (they do with imagePullPolicy

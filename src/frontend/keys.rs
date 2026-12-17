@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Translation of winit input into [`crate::input::Input`].
 
 use crate::time::{Duration, Instant};

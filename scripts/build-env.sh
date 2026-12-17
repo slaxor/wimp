@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# SPDX-License-Identifier: GPL-3.0-only
 # What a build tells the program about itself, for its Info box and
 # crash reports (see wimp::about). Sourced by web.sh and release.sh, in
 # the application's checkout:

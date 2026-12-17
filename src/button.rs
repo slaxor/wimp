@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Action buttons as in RISC OS dialogue boxes: grey, raised, the label
 //! in the middle; the default one, which Return takes, has a black
 //! frame around it.

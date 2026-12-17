@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! What an application tells about itself, in its Info box and in crash
 //! reports: its name, the version that runs, who made it, the license,
 //! where it lives, and the wimp it is built with. [`about!`] fills it in
@@ -89,7 +90,7 @@ impl About {
             if self.license.is_empty() {
                 String::new()
             } else {
-                format!("License: {}", self.license)
+                format!("License: {}, no warranty", self.license)
             },
             self.homepage.to_owned(),
             format!("wimp {wimp}"),
@@ -177,7 +178,7 @@ mod tests {
         let cases = [
             (
                 FULL,
-                "filer 0.1.0-3-gabc1234\n(c) Sascha Teske, Ingo Muhlack\nLicense: GPL-3.0-or-later\n\
+                "filer 0.1.0-3-gabc1234\n(c) Sascha Teske, Ingo Muhlack\nLicense: GPL-3.0-or-later, no warranty\n\
                  https://git.int.m11s.de/slaxor/filer\nwimp 0.2.4 (1a2b3c4)",
             ),
             (bare, "filer 0.1.0-3-gabc1234\nwimp 0.2.4 (1a2b3c4)"),

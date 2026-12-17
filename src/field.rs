@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! A one-line text field with a caret: typing inserts at the caret,
 //! Left/Right/Home/End move it, Backspace and Delete remove around it,
 //! Ctrl-U clears the field, and a click puts the caret at the nearest gap

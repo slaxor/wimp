@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
 # shellcheck shell=bash
 # Builds the browser version of a wimp application into target/web: the
 # wasm-bindgen output and the page that starts it. Installs the

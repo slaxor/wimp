@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
 # shellcheck shell=bash
 # Version, Nix hashes and release tags of this Cargo workspace.
 #

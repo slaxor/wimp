@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Zap command strings: `NAME [arg]` calls joined by `:`, e.g.
 //! `DELLINE:PASTE:UP:PASTE`, `DELETE "PREV"`, `FFLAGS_TOGGLE &DD1B`.
 //!

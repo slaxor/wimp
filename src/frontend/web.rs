@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The frontend in the browser: windows are canvases on the page, placed
 //! and stacked here, since there is no window manager; messages go to
 //! the console; the clipboard lives in local storage, so all applications

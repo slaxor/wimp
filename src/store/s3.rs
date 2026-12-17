@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The parts of talking to an S3 server that need no network: the
 //! settings of the shared space and reading S3's XML answers.
 

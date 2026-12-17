@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! A box that asks before going on: a title, a message and a row of
 //! buttons, drawn over the middle of the window. Return takes the
 //! highlighted button (the default to begin with), Left/Right/Tab move

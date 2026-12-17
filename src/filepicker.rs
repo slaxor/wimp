@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! A Filer-like file picker for Open and Save: a directory listing with
 //! the parent as `^`, a name field and OK/Cancel, drawn over the window.
 //!

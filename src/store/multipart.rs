@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Large files to the shared space in parts, as an S3 multipart upload:
 //! no file passes whole through memory, and a broken connection costs a
 //! part, not the file. Which parts a file has, what of an upload is kept

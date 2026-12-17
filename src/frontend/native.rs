@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The frontend's native side: the event loop runs until the last window
 //! closes, the system clipboard through arboard, messages on stderr.
 

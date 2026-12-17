@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Software framebuffer and drawing primitives, pixels are `0x00RRGGBB`.
 //!
 //! Drawing happens in logical pixels; a canvas with scale `n` maps each

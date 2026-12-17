@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Zap `Menus` source files: menu definitions plus a small preprocessor.
 //!
 //! ```text

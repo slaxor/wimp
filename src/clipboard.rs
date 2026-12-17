@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Clipboard access, provided by the front end; [`Memory`] for tests and
 //! for running without a system clipboard.
 //!

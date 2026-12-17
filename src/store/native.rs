@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The store natively: the filesystem.
 
 use std::path::{Path, PathBuf};

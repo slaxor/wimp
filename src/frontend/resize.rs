@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Resizing a window by dragging the resize icon ourselves, where the
 //! platform cannot do it (`drag_resize_window` fails, e.g. on macOS).
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The standard RISC OS 3 desktop (Wimp) palette as `0x00RRGGBB`.
 
 /// Wimp colour 0.

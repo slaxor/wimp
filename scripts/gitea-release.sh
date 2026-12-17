@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
 # shellcheck shell=bash
 # Puts files on the Gitea release of a tag, making the release first if
 # there is none yet. For Gitea Actions: uses GITHUB_SERVER_URL,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The relay of shared wimp sessions (see `wimp::share`). A session's
 //! host connects to `/relay/<id>/<app>?host` and sends the secret whose
 //! hash is the id; guests connect to `/relay/<id>/<app>`. Guests' frames

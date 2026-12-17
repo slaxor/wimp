@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! wimp-relay: `wimp-relay [--site DIR]`, listening on `LISTEN` (default
 //! `0.0.0.0:8080`). With `--site`, also serves the files in DIR, for
 //! trying out a desktop page without a web server in front.

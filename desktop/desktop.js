@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // The desktop: an icon bar and an Apps window with the applications
 // listed in apps.json, each served from its own directory (/drawplus/,
 // /zap/, ...) with its icon there as icon.svg. The Apps icon on the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Files in the browser's local storage: one item per file and per
 //! directory, keyed by the path. A file's bytes are kept as the
 //! characters U+0000 to U+00FF, one per byte. The home directory always

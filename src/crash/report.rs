@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The text of a crash report, and the times in it.
 
 use std::hash::{BuildHasher, RandomState};

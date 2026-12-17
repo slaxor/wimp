@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Raising windows through sway's IPC: winit cannot focus windows on
 //! Wayland. Each window marks itself when it gains focus, so it can be
 //! focused by mark later, and found in sway's tree: Wayland tells no

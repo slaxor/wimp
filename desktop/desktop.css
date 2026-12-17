@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 body { margin: 0; padding: 8px 8px 84px; min-height: 100vh; box-sizing: border-box;
   background: #777; font: 14px sans-serif; }
 #wimp-uploads { margin-bottom: 8px; color: #fff; }

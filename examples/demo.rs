@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! A tour of wimp: one kind of window that uses every part of the
 //! toolkit. The window holds a few lines of text: type into the field
 //! and press Return to add one, open and save them as files, copy and

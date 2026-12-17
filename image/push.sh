@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
 # shellcheck shell=bash
 # Pushes the browser version of a wimp application as an image: nginx,
 # unprivileged on port 8080, serving <site> (what scripts/web.sh built)

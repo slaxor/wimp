@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! RISC OS 3.5+ style window furniture: tool icons, title bar, scroll bars.
 //!
 //! A window is its [`Layout`]: where each [`Part`] is, and which part a

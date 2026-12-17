@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Sharing in the browser: the page's Share controls, the owner kept in
 //! local storage, the connection to the relay (a WebSocket on the page's
 //! own host, `/relay/<id>/<app>`) and random numbers for the keys.

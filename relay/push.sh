@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
 # shellcheck shell=bash
 # Builds the relay as a static binary and pushes it as an image: one
 # layer on a distroless base, running as nobody, listening on 8080.

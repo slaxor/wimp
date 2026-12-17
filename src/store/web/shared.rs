@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The shared space: `/shared` as a bucket on an S3 server such as
 //! Garage, so that several browsers see the same files. Its settings
 //! are a local file, `CONFIG`; the page has a form for them. Requests

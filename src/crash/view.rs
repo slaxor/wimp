@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The window that shows a crash report and asks whether to send it.
 
 use std::path::PathBuf;

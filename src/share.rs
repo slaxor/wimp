@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Sharing a session: the owner's windows shown to guests in their
 //! browsers, live, through a relay that only ever sees ciphertext.
 //!

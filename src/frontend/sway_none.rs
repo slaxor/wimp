@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Stand-in for platforms without Unix sockets, where sway cannot run:
 //! never connected, so windows are focused through winit.
 

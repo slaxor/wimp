@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! This browser's part in a shared session (see [`crate::share`]). The
 //! host sends every window when it changed and takes in the guests'
 //! edits; a guest shows the host's windows and sends its edits back.

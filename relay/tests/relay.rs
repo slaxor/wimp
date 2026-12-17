@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Host and guests through a relay on a free local port.
 
 use std::net::SocketAddr;

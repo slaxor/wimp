@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The windows in a shared session (see [`crate::share`]): the
 //! connection to the relay, and [`Sharing`] between it and the windows.
 //! A connection that is lost is tried again, sooner at first; a guest's

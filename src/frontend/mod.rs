@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Windows on screen, natively (Wayland, X11, Windows, macOS) and in the
 //! browser: [`run`] opens one for each [`View`] and carries out their
 //! [`crate::app::Action`]s. Around it: configuration files, the system

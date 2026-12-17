@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
 # shellcheck shell=bash
 # Pushes an image to the container registry of the Gitea the workflow
 # runs on, with one of the push scripts (image/push.sh for a page,

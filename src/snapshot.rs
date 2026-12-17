@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! What a window on a document keeps of itself to come back after the
 //! page reloads (see [`crate::app::View::snapshot`]): the file it shows,
 //! whether it has unsaved changes and the document's bytes. The bytes

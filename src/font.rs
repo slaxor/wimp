@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Fixed-pitch bitmap fonts loaded from BDF, drawn ZapRedraw-style.
 //!
 //! [`Font::spleen`] is the bundled font: Spleen, 8 x 16 logical pixels,

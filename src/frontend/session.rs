@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The windows kept across page reloads, where the platform keeps them
 //! (the browser's local storage): where each window was and what its
 //! view needs to come back ([`crate::app::View::snapshot`]). One text per

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! RISC OS filetypes on other filesystems, kept as a `,xxx` suffix on the
 //! name the way HostFS, NFS and unzip on RISC OS do: `logo,aff` is a
 //! DrawFile (&AFF).

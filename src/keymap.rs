@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Key bindings in the spirit of Zap's Keys file, one per line:
 //! `[s][c]Key  COMMAND[:COMMAND...]`, `s` = Shift, `c` = Ctrl, `|` comments.
 //!

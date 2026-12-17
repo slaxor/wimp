@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Crash reports in the browser: the page cannot start a second program,
 //! so a crash leaves a note on the page and the report is offered above
 //! the windows when the page is loaded again

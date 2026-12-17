@@ -227,4 +227,5 @@ just test
 
 ## License
 
-GPLv3, see [LICENSE](./LICENSE).
+GPL-3.0-only, see [LICENSE](./LICENSE); trademark term and notices in
+[NOTICE](./NOTICE).

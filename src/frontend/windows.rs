@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The windows of an application: one per [`View`], created, drawn and
 //! fed with input here, and changed as the views' [`Action`]s ask. In
 //! the browser they are also kept across reloads and shared (see

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! wimp: a RISC OS look-and-feel toolkit for small applications.
 //!
 //! Applications draw everything themselves, in software, into a plain

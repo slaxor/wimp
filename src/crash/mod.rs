@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Crash reports. When the program panics, a window shows what happened
 //! (the message, where, a backtrace, the last inputs, the system) and
 //! asks whether to send it to the developer, with a line for what the

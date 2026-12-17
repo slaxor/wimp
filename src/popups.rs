@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The stack of open menus: a root menu plus cascading submenus built from
 //! a [`MenuSet`]. What entries do, and how they look (ticked, shaded,
 //! shortcut, help), the application answers through [`MenuHost`].

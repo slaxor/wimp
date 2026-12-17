@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! What an application tells about itself, in its Info box and in crash
 //! reports: its name, the version that runs, who made it, the license,
-//! where it lives, and the wimp it is built with. [`about!`] fills it in
+//! where it lives, and the wimp it is built with. [`about!`](crate::about!) fills it in
 //! from the application's Cargo.toml and from what the build adds:
 //! wimp's `scripts/web.sh` and `release.sh` and the `wimp.lib.buildEnv`
 //! of the Nix flake set

@@ -1,0 +1,24 @@
+wimp
+Copyright (C) 2026 Sascha Teske
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, version 3 (see LICENSE).
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Additional term under section 7(e) of the GNU GPL version 3: no rights
+are granted under trademark law for the names "wimp", "wimp",
+"Microprojects" or "m11s", or for their logos. A modified version
+must not be distributed under these names in a way that suggests it
+is the original or endorsed by its authors.
+
+RISC OS is a trademark of its owner. This program is not affiliated
+with or endorsed by the owners of RISC OS or of the programs it takes
+its look from.
+
+Unless a file says otherwise, everything here, icons and documentation
+included, is under the license above. Bundled third-party material
+keeps its own license: see the LICENSE.* files.

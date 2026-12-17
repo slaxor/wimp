@@ -74,7 +74,7 @@ impl Report {
             std::env::consts::OS,
             std::env::consts::ARCH,
             self.system,
-            env!("CARGO_PKG_VERSION"),
+            crate::about::wimp_version(),
             self.backtrace.trim_end(),
         )
     }

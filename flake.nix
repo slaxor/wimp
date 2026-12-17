@@ -71,10 +71,26 @@
         ];
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
       };
+      # What a Nix build tells the program about itself (see wimp::about):
+      # `env = wimp.lib.buildEnv self ./Cargo.lock version;` in the
+      # application's package. Its version gets the commit it is built
+      # from, or `dirty`; wimp's commit comes from Cargo.lock.
+      buildEnv =
+        app: lockFile: version:
+        let
+          lock = builtins.fromTOML (builtins.readFile lockFile);
+          wimp = builtins.head (builtins.filter (p: p.name == "wimp") lock.package);
+          source = wimp.source or "";
+          commit = if source == "" then "" else builtins.substring 0 7 (builtins.elemAt (builtins.split "#" source) 2);
+        in
+        {
+          WIMP_APP_VERSION = "${version}+${app.shortRev or app.dirtyShortRev or "dirty"}";
+          WIMP_COMMIT = commit;
+        };
     in
     {
       # For the applications' flakes: `wimp.lib.ciPackages pkgs`.
-      lib = { inherit rustTargets ciPackages; };
+      lib = { inherit rustTargets ciPackages buildEnv; };
       devShells.x86_64-linux = {
         default = devShell;
         ci = pkgs.mkShell {

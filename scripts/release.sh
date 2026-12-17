@@ -33,6 +33,8 @@
 #
 #   release.sh
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=build-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/build-env.sh"
 
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly scripts
@@ -206,6 +208,7 @@ main() {
   [[ $# -eq 0 ]] || usage
   local version pair
   version="$(version_from_git)"
+  export_build_env
   read_description
   rm -rf "${out}"
   mkdir -p "${out}"

@@ -8,6 +8,8 @@
 #   web.sh <package> <binary>
 #   web.sh --example <example>
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=build-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/build-env.sh"
 
 readonly out=target/web
 readonly tools=target/tools
@@ -81,6 +83,7 @@ main() {
   version="$(bindgen_version)"
   [[ -n "${version}" ]] || { echo "${0##*/}: no wasm-bindgen in Cargo.lock" >&2; exit 1; }
   ensure_bindgen "${version}"
+  export_build_env
   CARGO_PROFILE_RELEASE_STRIP=false cargo build --release --locked \
     --target wasm32-unknown-unknown "${build[@]}"
   rm -rf "${out}"

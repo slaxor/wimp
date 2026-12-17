@@ -215,8 +215,14 @@ impl<T: Copy> Dialog<T> {
 }
 
 /// `text` in lines of at most `width` characters, broken between words
-/// where it can be.
+/// where it can be; its own line breaks kept.
 fn wrap(text: &str, width: usize) -> Vec<String> {
+    text.split('\n')
+        .flat_map(|line| wrap_line(line, width))
+        .collect()
+}
+
+fn wrap_line(text: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in text.split_whitespace() {
@@ -327,6 +333,12 @@ mod tests {
                 vec!["averyver", "yverylon", "gword"],
             ),
             ("", 10, vec![""]),
+            (
+                "filer 0.1.0\nwimp 0.2.4",
+                20,
+                vec!["filer 0.1.0", "wimp 0.2.4"],
+            ),
+            ("a\n\nb", 20, vec!["a", "", "b"]),
         ];
         for (text, width, want) in cases {
             assert_eq!(wrap(text, width), want, "{text}");

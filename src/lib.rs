@@ -21,6 +21,7 @@
 //! | [`menus`], [`popups`], [`menu`] | Menus defined in a file, opened and cascaded with the Menu button |
 //! | [`dialog`], [`button`], [`field`], [`filepicker`] | A box with buttons, buttons alone, a text field with a caret, Open and Save |
 //! | [`crash`] | A window offering to send a report when the program panics |
+//! | [`about`] | The application's name, running version, authors and license, for an Info box and crash reports |
 //! | [`store`], [`filetype`], [`clipboard`], [`time`] | Files (local storage in the browser), `,xxx` filetypes, clipboard, clock |
 //!
 //! # An application
@@ -133,6 +134,7 @@
 
 #![warn(missing_docs)]
 
+pub mod about;
 pub mod app;
 pub mod button;
 pub mod canvas;

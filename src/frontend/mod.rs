@@ -62,6 +62,13 @@ enum Wake {
     Share(bool),
     /// News from the relay connection with this number.
     Net(u64, Net),
+    /// The browser pasted into the page, Shift held or not: the clipboard
+    /// holds what it brought, the focused window pastes it.
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        expect(dead_code, reason = "natively the clipboard is the system's")
+    )]
+    Paste(bool),
 }
 
 /// What a connection to the relay reports.

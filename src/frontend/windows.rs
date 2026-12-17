@@ -27,6 +27,7 @@ use super::{
 };
 use crate::app::{Action, View};
 use crate::input::{Button, Input};
+use crate::keymap::{Key, Stroke};
 
 /// Turns a snapshot into a view (see [`View::snapshot`]).
 pub(super) type Restore<V> = Box<dyn FnMut(&[u8]) -> Option<V>>;
@@ -322,6 +323,19 @@ impl<V: View> Windows<V> {
         }
     }
 
+    /// The window with the keyboard pastes, as if Ctrl-V were pressed.
+    fn paste(&mut self, event_loop: &ActiveEventLoop, shift: bool) {
+        let focused = (0..self.wins.len()).find(|&i| platform::has_focus(&self.wins[i].window));
+        if let Some(i) = focused {
+            let ctrl_v = Stroke {
+                key: Key::Char('v'),
+                shift,
+                ctrl: true,
+            };
+            self.handle(event_loop, i, Input::Key(ctrl_v));
+        }
+    }
+
     fn opens_no_files(&self) {
         report(&format!(
             "{} opens no files from other applications",
@@ -560,6 +574,7 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
             }
             Wake::Share(on) => self.share_switched(on),
             Wake::Net(link, net) => self.net(event_loop, link, net),
+            Wake::Paste(shift) => self.paste(event_loop, shift),
         }
     }
 

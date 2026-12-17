@@ -2,8 +2,10 @@
 //! The frontend in the browser: windows are canvases on the page, placed
 //! and stacked here, since there is no window manager; messages go to
 //! the console; the clipboard lives in local storage, so all applications
-//! of the site share it (reading the browser's needs asynchronous
-//! permission prompts). Above the windows an upload field and the page as
+//! of the site share it, and what is copied goes to the system clipboard
+//! as well. Pasting brings the system's in: Ctrl-V on a window is left
+//! to the browser, whose `paste` event carries the text without asking
+//! for permission, and then reaches the window. Above the windows an upload field and the page as
 //! drop target bring files into the home directory of [`crate::store`],
 //! and a form sets up its mounts. On a desktop page several
 //! applications share the page: the first adds the bar, a `wimp-launch`
@@ -18,8 +20,8 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
-    CustomEvent, CustomEventInit, Document, DragEvent, Event, File, FileList, FileReader,
-    HtmlButtonElement, HtmlElement, HtmlInputElement,
+    ClipboardEvent, CustomEvent, CustomEventInit, Document, DragEvent, Event, File, FileList,
+    FileReader, HtmlButtonElement, HtmlCanvasElement, HtmlElement, HtmlInputElement, KeyboardEvent,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalPosition;
@@ -95,6 +97,7 @@ pub fn run<A: ApplicationHandler<Wake> + 'static>(
         report(&format!("page: {e:?}"));
     }
     let woken = listen_for_launch(app_name, event_loop.create_proxy())
+        .and_then(|()| listen_for_paste(event_loop.create_proxy()))
         .and_then(|()| share::wake_with(event_loop.create_proxy()));
     if let Err(e) = woken {
         report(&format!("page: {e:?}"));
@@ -256,11 +259,103 @@ impl Clipboard for LocalClipboard {
         local_storage()?.get_item(CLIPBOARD).ok().flatten()
     }
 
+    /// Also copies `text` out to the system clipboard; the browser may
+    /// refuse that, when the page is not in front, say.
     fn set(&mut self, text: String) {
-        let stored = local_storage().map(|s| s.set_item(CLIPBOARD, &text));
-        if !matches!(stored, Some(Ok(()))) {
-            report("clipboard: no local storage");
+        if let Some(window) = web_sys::window() {
+            let written = window.navigator().clipboard().write_text(&text);
+            wasm_bindgen_futures::spawn_local(async move {
+                if let Err(e) = wasm_bindgen_futures::JsFuture::from(written).await {
+                    report(&format!("clipboard: not copied out: {e:?}"));
+                }
+            });
         }
+        keep_clipboard(&text);
+    }
+}
+
+/// Puts `text` in the clipboard of the site's applications.
+fn keep_clipboard(text: &str) {
+    let stored = local_storage().map(|s| s.set_item(CLIPBOARD, text));
+    if !matches!(stored, Some(Ok(()))) {
+        report("clipboard: no local storage");
+    }
+}
+
+/// How long a Ctrl-V left to the browser waits for its `paste` event,
+/// which a browser may not send (nothing pasteable, say), in ms: then
+/// the window pastes the site's clipboard as it is.
+const PASTE_WAIT: i32 = 100;
+
+thread_local! {
+    /// A Ctrl-V was left to the browser, with Shift held or not, and its
+    /// `paste` event has not come yet.
+    static AWAITED_PASTE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Ctrl-V on a window does not reach winit, which would cancel what the
+/// browser does with it: the browser sends a `paste` event instead, with
+/// the system clipboard's text. That text goes into the site's clipboard
+/// and the focused window pastes it ([`Wake::Paste`]). Every application
+/// on the page listens; the one whose window has the keyboard pastes.
+fn listen_for_paste(proxy: EventLoopProxy<Wake>) -> Result<(), JsValue> {
+    let window = web_sys::window().ok_or("no window")?;
+    let waiting = proxy.clone();
+    let on_key = Closure::<dyn FnMut(KeyboardEvent)>::new(move |e: KeyboardEvent| {
+        let on_canvas = e
+            .target()
+            .is_some_and(|t| t.has_type::<HtmlCanvasElement>());
+        let ctrl_v = e.ctrl_key() && !e.alt_key() && e.key().eq_ignore_ascii_case("v");
+        if !(on_canvas && ctrl_v) {
+            return;
+        }
+        e.stop_propagation();
+        AWAITED_PASTE.set(Some(e.shift_key()));
+        let waiting = waiting.clone();
+        let late = Closure::once_into_js(move || {
+            if let Some(shift) = AWAITED_PASTE.take() {
+                let _ = waiting.send_event(Wake::Paste(shift));
+            }
+        });
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+                late.unchecked_ref(),
+                PASTE_WAIT,
+            );
+        }
+    });
+    window.add_event_listener_with_callback_and_bool(
+        "keydown",
+        on_key.as_ref().unchecked_ref(),
+        true,
+    )?;
+    on_key.forget();
+    let page = document().ok_or("no document")?;
+    listen(&page, "paste", move |e: ClipboardEvent| {
+        let text = e
+            .clipboard_data()
+            .and_then(|data| data.get_data("text/plain").ok())
+            .filter(|text| !text.is_empty());
+        let on_canvas = document()
+            .and_then(|d| d.active_element())
+            .is_some_and(|focused| focused.has_type::<HtmlCanvasElement>());
+        let (Some(text), true) = (text, on_canvas) else {
+            return;
+        };
+        e.prevent_default();
+        keep_clipboard(&text);
+        let shift = AWAITED_PASTE.take().unwrap_or(false);
+        let _ = proxy.send_event(Wake::Paste(shift));
+    })
+}
+
+/// Whether `window` has the keyboard: its canvas is the page's focused
+/// element.
+pub fn has_focus(window: &Window) -> bool {
+    let focused = document().and_then(|d| d.active_element());
+    match (focused, window.canvas()) {
+        (Some(focused), Some(canvas)) => focused == **canvas,
+        _ => false,
     }
 }
 

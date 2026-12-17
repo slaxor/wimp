@@ -114,6 +114,11 @@ pub fn remove(_window: &Window) {}
 /// Puts a window on top: the window manager does, on focus.
 pub fn raise(_window: &Window) {}
 
+/// Whether `window` has the keyboard.
+pub fn has_focus(window: &Window) -> bool {
+    window.has_focus()
+}
+
 /// Puts a window behind the others; `false`, as only the window manager
 /// can, by focusing another one.
 pub fn lower(_window: &Window) -> bool {

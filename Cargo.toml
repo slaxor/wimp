@@ -9,28 +9,45 @@ description = "RISC OS look-and-feel toolkit: window furniture, menus, bitmap fo
 members = ["relay"]
 
 [dependencies]
-aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
+aes-gcm = { version = "0.11.1", default-features = false, features = [
+  "aes", "alloc"] }
 base64 = "0.23.1"
 hmac = { version = "0.13.0", optional = true }
 sha2 = "0.11.3"
-softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
+softbuffer = { version = "0.4.8", default-features = false, features = [
+  "x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
 web-time = "1.1.0"
-winit = { version = "0.30.13", default-features = false, features = ["wayland", "wayland-dlopen", "x11", "rwh_06"], optional = true }
+winit = { version = "0.30.13", default-features = false, features = [
+  "wayland", "wayland-dlopen", "x11", "rwh_06"], optional = true }
 
 [features]
-winit = ["dep:winit", "dep:softbuffer", "dep:arboard", "dep:rustls", "dep:ureq", "dep:hmac"]
+winit = ["dep:winit", "dep:softbuffer", "dep:arboard", "dep:rustls",
+      "dep:ureq", "dep:hmac"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"], optional = true }
-rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"], optional = true }
-ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"], optional = true }
+arboard = { version = "3.7.0", default-features = false, features = [
+  "wayland-data-control"], optional = true }
+rustls = { version = "0.23.49", default-features = false, features = [
+  "ring", "std", "tls12"], optional = true }
+ureq = { version = "3.6.0", default-features = false, features = [
+  "rustls-no-provider", "rustls-webpki-roots"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 hmac = "0.13.0"
 js-sys = "0.3.107"
 wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4.80"
-web-sys = { version = "0.3.107", features = ["Blob", "BlobPropertyBag", "Document", "DragEvent", "DataTransfer", "Element", "Event", "File", "FileList", "FileReader", "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "Node", "Storage", "Url", "Window", "console", "XmlHttpRequest", "HtmlButtonElement", "Navigator", "CssStyleDeclaration", "DomRect", "HtmlCanvasElement", "NodeList", "CustomEvent", "CustomEventInit", "WebSocket", "MessageEvent", "BinaryType", "Location", "Crypto", "XmlHttpRequestUpload", "XmlHttpRequestEventTarget", "ProgressEvent", "Clipboard", "ClipboardEvent", "KeyboardEvent"] }
+web-sys = { version = "0.3.107", features = [
+  "Blob", "BlobPropertyBag", "Document", "DragEvent", "DataTransfer",
+  "Element", "Event", "File", "FileList", "FileReader",
+  "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "Node",
+  "Storage", "Url", "Window", "console", "XmlHttpRequest", 
+  "HtmlButtonElement", "Navigator", "CssStyleDeclaration", "DomRect",
+  "HtmlCanvasElement", "NodeList", "CustomEvent", "CustomEventInit",
+  "WebSocket", "MessageEvent", "BinaryType", "Location", "Crypto",
+  "XmlHttpRequestUpload", "XmlHttpRequestEventTarget", "ProgressEvent",
+  "Clipboard", "ClipboardEvent", "KeyboardEvent", "CloseEvent"
+] }
 
 [[example]]
 name = "demo"

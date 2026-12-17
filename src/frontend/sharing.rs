@@ -260,17 +260,23 @@ impl Sharing {
 }
 
 impl Host {
-    /// New and changed windows for all guests, and closed ones.
+    /// New and changed windows for all guests, and closed ones. A window
+    /// that took a guest's edit goes out even if it shows what it did, as
+    /// the answer that guest waits for.
     fn changes(&mut self, windows: &[Current]) -> Vec<(u32, Message)> {
         let mut out = Vec::new();
         for c in windows {
-            if self.sent.get(&c.window).map(|s| &s.snapshot) == Some(&c.snapshot) {
+            let answer = match self.made.get(&c.window) {
+                Some((by, edit, after)) if *after == c.snapshot => Some((*by, *edit)),
+                _ => None,
+            };
+            let unchanged = self.sent.get(&c.window).is_some_and(|s| {
+                s.snapshot == c.snapshot && answer.is_none_or(|a| a == (s.by, s.edit))
+            });
+            if unchanged {
                 continue;
             }
-            let (by, edit) = match self.made.get(&c.window) {
-                Some((by, edit, after)) if *after == c.snapshot => (*by, *edit),
-                _ => (0, 0),
-            };
+            let (by, edit) = answer.unwrap_or((0, 0));
             let sent = Sent {
                 spot: c.spot,
                 by,
@@ -429,6 +435,9 @@ mod tests {
         guest: Sharing,
         host_windows: BTreeMap<u64, Vec<u8>>,
         guest_windows: Rc<RefCell<BTreeMap<u64, Vec<u8>>>>,
+        /// The host's views keep what they show when a guest's edit comes,
+        /// as a view does that leaves out what only the guest sees.
+        host_ignores: bool,
     }
 
     impl Pair {
@@ -442,6 +451,7 @@ mod tests {
                     .map(|(w, s)| (*w, s.as_bytes().to_vec()))
                     .collect(),
                 guest_windows: Rc::default(),
+                host_ignores: false,
             };
             pair.host_tick();
             pair.deliver();
@@ -478,8 +488,11 @@ mod tests {
                         let Effect::Take { window, snapshot } = effect else {
                             panic!("a host only takes: {effect:?}");
                         };
-                        self.host_windows.insert(window, snapshot.clone());
-                        self.host.done(window, snapshot);
+                        if !self.host_ignores {
+                            self.host_windows.insert(window, snapshot);
+                        }
+                        let shown = self.host_windows[&window].clone();
+                        self.host.done(window, shown);
                     }
                 }
                 for data in std::mem::take(&mut self.host.outbox) {
@@ -574,6 +587,25 @@ mod tests {
         pair.host_tick();
         pair.deliver();
         assert_eq!(pair.guest_has(), [(1, "host".into())]);
+    }
+
+    #[test]
+    fn edits_the_host_leaves_out_are_answered_all_the_same() {
+        let mut pair = Pair::new(&[(1, "a")]);
+        pair.host_ignores = true;
+        pair.guest_windows
+            .borrow_mut()
+            .insert(1, b"a, zoomed".to_vec());
+        pair.guest_tick();
+        pair.deliver();
+        pair.host_tick();
+        pair.deliver();
+        assert_eq!(pair.guest_has(), [(1, "a".into())], "the host's answer");
+
+        pair.host_windows.insert(1, b"b".to_vec());
+        pair.host_tick();
+        pair.deliver();
+        assert_eq!(pair.guest_has(), [(1, "b".into())], "and its changes after");
     }
 
     #[test]

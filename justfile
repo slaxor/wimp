@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
+#
+apps := "drawplus stich zap filer"
+
 test:
     cargo test --all-features
     cargo test --package wimp-relay
@@ -35,6 +38,19 @@ lint:
 fix:
     cargo clippy --all-targets --all-features --fix --allow-dirty
     cargo fmt --all
+
+# when wimp got changed the apps need to know, so we tell them.
+update-apps target=apps:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for r in {{ target }}; do
+        (
+            cd "../${r}"
+            just wimp
+            git commit -m "Update Wimp" Cargo.lock outputHashes.json
+            git push
+        )
+    done
 
 # Sets the version in Cargo.toml and Cargo.lock.
 bump version:

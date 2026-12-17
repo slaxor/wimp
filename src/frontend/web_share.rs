@@ -9,8 +9,8 @@ use js_sys::{ArrayBuffer, Uint8Array};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
-    BinaryType, CustomEvent, CustomEventInit, Document, Event, HtmlElement, HtmlInputElement,
-    MessageEvent, WebSocket,
+    BinaryType, CloseEvent, CustomEvent, CustomEventInit, Document, Event, HtmlElement,
+    HtmlInputElement, MessageEvent, WebSocket,
 };
 use winit::event_loop::EventLoopProxy;
 
@@ -162,7 +162,17 @@ pub fn connect(app: &str, id: &str, proof: Option<String>, number: u64) -> Resul
         };
         wake(Wake::Net(number, net));
     });
-    let on_close = Closure::<dyn FnMut(JsValue)>::new(move |_| {
+    let app = app.to_owned();
+    let on_close = Closure::<dyn FnMut(JsValue)>::new(move |event: JsValue| {
+        let event = event.unchecked_into::<CloseEvent>();
+        web_sys::console::warn_1(
+            &format!(
+                "{app}: sharing: connection closed, code {} {}",
+                event.code(),
+                event.reason()
+            )
+            .into(),
+        );
         wake(Wake::Net(number, Net::Closed));
     });
     socket.set_onopen(Some(on_open.as_ref().unchecked_ref()));

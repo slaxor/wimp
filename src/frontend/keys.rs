@@ -130,3 +130,107 @@ fn map_named(key: NamedKey) -> Option<Key> {
         _ => return None,
     })
 }
+
+/// What a soft keyboard's text field always holds, so that Backspace
+/// has something to take away: the field's changes are the typing.
+#[cfg_attr(
+    not(any(test, target_arch = "wasm32")),
+    expect(dead_code, reason = "only the browser has a soft keyboard")
+)]
+pub(super) const SOFT_FIELD: &str = " ";
+
+/// What became of the field, from [`SOFT_FIELD`] to `value`, as typing:
+/// what was added, or a Backspace for the space taken away and what is
+/// there instead.
+#[cfg_attr(
+    not(any(test, target_arch = "wasm32")),
+    expect(dead_code, reason = "only the browser has a soft keyboard")
+)]
+pub(super) fn soft_typed(value: &str) -> Vec<Input> {
+    let backspace = Input::Key(Stroke {
+        key: Key::Backspace,
+        shift: false,
+        ctrl: false,
+    });
+    match value.strip_prefix(SOFT_FIELD) {
+        Some(added) => added
+            .chars()
+            .map(|c| match c {
+                '\n' => Input::Key(Stroke {
+                    key: Key::Return,
+                    shift: false,
+                    ctrl: false,
+                }),
+                c => Input::Char(c),
+            })
+            .collect(),
+        None => std::iter::once(backspace)
+            .chain(value.chars().map(Input::Char))
+            .collect(),
+    }
+}
+
+/// The key a soft keyboard's `keydown` names, `key` as the browser
+/// spells it, for the keys that type nothing into the field.
+#[cfg_attr(
+    not(any(test, target_arch = "wasm32")),
+    expect(dead_code, reason = "only the browser has a soft keyboard")
+)]
+pub(super) fn soft_key(key: &str) -> Option<Key> {
+    Some(match key {
+        "Enter" => Key::Return,
+        "Tab" => Key::Tab,
+        "Escape" => Key::Escape,
+        "Backspace" => Key::Backspace,
+        "Delete" => Key::Delete,
+        "ArrowLeft" => Key::Left,
+        "ArrowRight" => Key::Right,
+        "ArrowUp" => Key::Up,
+        "ArrowDown" => Key::Down,
+        "Home" => Key::Home,
+        "End" => Key::End,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(key: Key) -> Input {
+        Input::Key(Stroke {
+            key,
+            shift: false,
+            ctrl: false,
+        })
+    }
+
+    #[test]
+    fn soft_keyboard_changes_become_typing() {
+        let cases = [
+            (" a", vec![Input::Char('a')]),
+            (" hé", vec![Input::Char('h'), Input::Char('é')]),
+            (" a\n", vec![Input::Char('a'), key(Key::Return)]),
+            ("", vec![key(Key::Backspace)]),
+            ("x", vec![key(Key::Backspace), Input::Char('x')]),
+            (" ", vec![]),
+        ];
+        for (value, want) in cases {
+            assert_eq!(soft_typed(value), want, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn soft_keys_are_named_as_browsers_name_them() {
+        let cases = [
+            ("Enter", Some(Key::Return)),
+            ("ArrowLeft", Some(Key::Left)),
+            ("Backspace", Some(Key::Backspace)),
+            ("a", None),
+            ("Unidentified", None),
+        ];
+        for (name, want) in cases {
+            assert_eq!(soft_key(name), want, "{name}");
+        }
+    }
+}

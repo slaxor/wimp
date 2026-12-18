@@ -119,6 +119,9 @@ pub fn debug(message: &str) {
     eprintln!("{message}");
 }
 
+/// Natively the keyboard finds the focused window itself.
+pub fn note_focus(_app: &str) {}
+
 /// Natively nothing else hosts.
 pub fn may_host(_app: &str, _id: &str) -> bool {
     true

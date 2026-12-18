@@ -13,7 +13,7 @@ use std::rc::Rc;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::ModifiersState;
 use winit::window::{Fullscreen, ResizeDirection, Window, WindowId};
@@ -22,6 +22,7 @@ use super::keys::{Click, map_button, map_key, wheel_lines};
 use super::resize::ResizeDrag;
 use super::session::{DELAY, Kept, Place, Session};
 use super::sway::Sway;
+use super::touch::{Phase, Pointing, Touches};
 use super::{
     Role, Surface, Wake, create_window, integer_scale, platform, present, report, window_below,
 };
@@ -50,9 +51,35 @@ struct Win<V> {
     focused_at: u64,
     /// On a guest's page: the host's number for the window it shows.
     remote: Option<u64>,
+    /// The fingers on the window, as buttons.
+    touches: Touches,
 }
 
 impl<V: View> Win<V> {
+    /// The pointer is at `position` in the window: a drag of the window
+    /// or its size follows it; the view hears where, in its pixels.
+    fn pointer_at(&mut self, position: PhysicalPosition<f64>) -> Input {
+        self.pointer = position;
+        if let (Some(from), Ok(at)) = (self.moving, self.window.outer_position()) {
+            let to = PhysicalPosition::new(
+                f64::from(at.x) + position.x - from.x,
+                f64::from(at.y) + position.y - from.y,
+            );
+            self.window.set_outer_position(to);
+        }
+        if let Some(drag) = self.resizing {
+            let _ = self
+                .window
+                .request_inner_size(drag.size_at(position, self.scale));
+        }
+        let s = f64::from(self.scale);
+        self.cursor = ((position.x / s) as i32, (position.y / s) as i32);
+        Input::Motion {
+            x: self.cursor.0,
+            y: self.cursor.1,
+        }
+    }
+
     /// Tells the view the window's size in logical pixels, if that
     /// changed since it was last told.
     fn fit(&mut self) -> Action<V> {
@@ -475,6 +502,7 @@ impl<V: View> Windows<V> {
                     moving: None,
                     focused_at: 0,
                     remote: None,
+                    touches: Touches::default(),
                 };
                 match place {
                     Some(place) => platform::place_at(&win.window, place),
@@ -493,6 +521,74 @@ impl<V: View> Windows<V> {
 
     /// A press, followed by a [`Input::Repeat`] when it continues a
     /// double or triple click.
+    /// Button `button` of window `i` came up: a drag of the window or its
+    /// size ends, or a drag of the view's drops, maybe elsewhere.
+    fn release(&mut self, event_loop: &ActiveEventLoop, i: usize, button: Button) {
+        let win = &mut self.wins[i];
+        let id = win.window.id();
+        let dragging = win.resizing.is_none() && win.moving.is_none();
+        win.resizing = None;
+        win.moving = None;
+        if dragging {
+            self.drop_elsewhere(event_loop, i);
+        }
+        if let Some(i) = self.index(id) {
+            self.handle(event_loop, i, Input::Release { button });
+        }
+    }
+
+    /// The window focused last takes `typed`, which came from elsewhere
+    /// than its keyboard events: a soft keyboard.
+    fn typed(&mut self, event_loop: &ActiveEventLoop, typed: Vec<Input>) {
+        let Some(id) = self
+            .wins
+            .iter()
+            .max_by_key(|w| w.focused_at)
+            .map(|w| w.window.id())
+        else {
+            return;
+        };
+        for input in typed {
+            if let Some(i) = self.index(id) {
+                self.handle(event_loop, i, input);
+            }
+        }
+    }
+
+    /// Does what fingers on window `id` meant, as the mouse would have.
+    fn point(&mut self, event_loop: &ActiveEventLoop, id: WindowId, pointing: Vec<Pointing>) {
+        for step in pointing {
+            let Some(i) = self.index(id) else {
+                return;
+            };
+            match step {
+                Pointing::Move(x, y) => {
+                    let input = self.wins[i].pointer_at(PhysicalPosition::new(x, y));
+                    self.handle(event_loop, i, input);
+                }
+                Pointing::Press(button) => self.press(event_loop, i, button),
+                Pointing::Release(button) => self.release(event_loop, i, button),
+                Pointing::Wheel(lines) => self.handle(event_loop, i, Input::Wheel(lines)),
+            }
+        }
+    }
+
+    /// The fingers held still long enough by `now`.
+    fn held(&mut self, event_loop: &ActiveEventLoop, now: Instant) {
+        let due: Vec<WindowId> = self
+            .wins
+            .iter()
+            .filter(|w| w.touches.deadline().is_some_and(|at| at <= now))
+            .map(|w| w.window.id())
+            .collect();
+        for id in due {
+            if let Some(i) = self.index(id) {
+                let pointing = self.wins[i].touches.tick(now);
+                self.point(event_loop, id, pointing);
+            }
+        }
+    }
+
     fn press(&mut self, event_loop: &ActiveEventLoop, i: usize, button: Button) {
         platform::raise(&self.wins[i].window);
         let (id, (x, y)) = (self.wins[i].window.id(), self.wins[i].cursor);
@@ -536,6 +632,7 @@ impl<V: View> Windows<V> {
         }
         self.focus_clock += 1;
         win.focused_at = self.focus_clock;
+        platform::note_focus(&self.app);
         if let Some(sway) = &self.sway
             && let Err(e) = sway.mark_focused(win.number)
         {
@@ -576,9 +673,12 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
         if self.shared.retry_due(now) {
             self.connect();
         }
+        self.held(event_loop, now);
+        let holds = self.wins.iter().filter_map(|w| w.touches.deadline());
         let next = [self.due, self.shared.retry_at()]
             .into_iter()
             .flatten()
+            .chain(holds)
             .min();
         event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
@@ -598,6 +698,7 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
             Wake::Net(link, net) => self.net(event_loop, link, net),
             Wake::Paste(shift) => self.paste(event_loop, shift),
             Wake::MayHost => self.may_host(),
+            Wake::Typed(typed) => self.typed(event_loop, typed),
         }
     }
 
@@ -624,27 +725,7 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
                 let action = win.view.modifiers(shift, ctrl);
                 return self.apply(event_loop, i, action);
             }
-            WindowEvent::CursorMoved { position, .. } => {
-                win.pointer = position;
-                if let (Some(from), Ok(at)) = (win.moving, win.window.outer_position()) {
-                    let to = PhysicalPosition::new(
-                        f64::from(at.x) + position.x - from.x,
-                        f64::from(at.y) + position.y - from.y,
-                    );
-                    win.window.set_outer_position(to);
-                }
-                if let Some(drag) = win.resizing {
-                    let _ = win
-                        .window
-                        .request_inner_size(drag.size_at(position, win.scale));
-                }
-                let s = f64::from(win.scale);
-                win.cursor = ((position.x / s) as i32, (position.y / s) as i32);
-                Input::Motion {
-                    x: win.cursor.0,
-                    y: win.cursor.1,
-                }
-            }
+            WindowEvent::CursorMoved { position, .. } => win.pointer_at(position),
             WindowEvent::MouseInput { state, button, .. } => {
                 let Some(button) = map_button(button) else {
                     return;
@@ -652,16 +733,18 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
                 if state == ElementState::Pressed {
                     return self.press(event_loop, i, button);
                 }
-                let dragging = win.resizing.is_none() && win.moving.is_none();
-                win.resizing = None;
-                win.moving = None;
-                if dragging {
-                    self.drop_elsewhere(event_loop, i);
-                }
-                let Some(i) = self.index(id) else {
-                    return;
+                return self.release(event_loop, i, button);
+            }
+            WindowEvent::Touch(touch) => {
+                let phase = match touch.phase {
+                    TouchPhase::Started => Phase::Down,
+                    TouchPhase::Moved => Phase::Moved,
+                    TouchPhase::Ended => Phase::Up,
+                    TouchPhase::Cancelled => Phase::Cancelled,
                 };
-                return self.handle(event_loop, i, Input::Release { button });
+                let at = (touch.location.x, touch.location.y);
+                let pointing = win.touches.touch(touch.id, phase, at, Instant::now());
+                return self.point(event_loop, id, pointing);
             }
             WindowEvent::MouseWheel { delta, .. } => Input::Wheel(wheel_lines(delta)),
             WindowEvent::Focused(focused) => {

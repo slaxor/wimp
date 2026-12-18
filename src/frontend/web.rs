@@ -21,7 +21,8 @@ use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     ClipboardEvent, CustomEvent, CustomEventInit, Document, DragEvent, Event, File, FileList,
-    FileReader, HtmlButtonElement, HtmlCanvasElement, HtmlElement, HtmlInputElement, KeyboardEvent,
+    FileReader, HtmlButtonElement, HtmlCanvasElement, HtmlElement, HtmlInputElement,
+    HtmlTextAreaElement, KeyboardEvent,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalPosition;
@@ -36,9 +37,11 @@ mod share;
 pub use share::{Link, connect, may_host, nonce, owner, role, share_status};
 pub use store::{borrow, borrowed, granted, lend, lent_mounts, take_asks};
 
-use super::Wake;
 use super::session::Place;
+use super::{Wake, keys};
 use crate::clipboard::Clipboard;
+use crate::input::Input;
+use crate::keymap::Stroke;
 use crate::store::mounts::valid_name;
 use crate::store::{self, Mount, Mounts, Shared};
 
@@ -99,6 +102,7 @@ pub fn run<A: ApplicationHandler<Wake> + 'static>(
     }
     let woken = listen_for_launch(app_name, event_loop.create_proxy())
         .and_then(|()| listen_for_paste(event_loop.create_proxy()))
+        .and_then(|()| listen_for_soft_keys(app_name, event_loop.create_proxy()))
         .and_then(|()| share::wake_with(event_loop.create_proxy()));
     if let Err(e) = woken {
         report(&format!("page: {e:?}"));
@@ -361,6 +365,113 @@ fn listen_for_paste(proxy: EventLoopProxy<Wake>) -> Result<(), JsValue> {
         let shift = AWAITED_PASTE.take().unwrap_or(false);
         let _ = proxy.send_event(Wake::Paste(shift));
     })
+}
+
+/// The page notes that a window of `app` has the keyboard, for the soft
+/// keyboard to know whose it is.
+pub fn note_focus(app: &str) {
+    if let Some(body) = document().and_then(|d| d.body()) {
+        let _ = body.set_attribute(FOCUS, app);
+    }
+}
+
+/// Where the page notes whose window has the keyboard.
+const FOCUS: &str = "data-wimp-focus";
+
+/// On a touch screen, a button that brings up the soft keyboard: a
+/// canvas cannot. It focuses a text field nobody sees, one for the page
+/// whichever application makes it; what is typed there goes to the
+/// window last focused, of the application that had it
+/// ([`Wake::Typed`]). Only that application reads and resets the field.
+fn listen_for_soft_keys(app: &str, proxy: EventLoopProxy<Wake>) -> Result<(), JsValue> {
+    let window = web_sys::window().ok_or("no window")?;
+    let coarse = window
+        .match_media("(pointer: coarse)")?
+        .is_some_and(|query| query.matches());
+    if !coarse {
+        return Ok(());
+    }
+    let page = document().ok_or("no document")?;
+    let field = match page.get_element_by_id(SOFT_FIELD_ID) {
+        Some(field) => field.dyn_into::<HtmlTextAreaElement>()?,
+        None => add_soft_keyboard(&page)?,
+    };
+    let (app, typing) = (app.to_owned(), proxy.clone());
+    let read = field.clone();
+    let owner = app.clone();
+    listen(&field, "input", move |_: Event| {
+        if !has_focus_of(&owner) {
+            return;
+        }
+        let typed = keys::soft_typed(&read.value());
+        reset_soft_field(&read);
+        if !typed.is_empty() {
+            let _ = typing.send_event(Wake::Typed(typed));
+        }
+    })?;
+    listen(&field, "keydown", move |e: KeyboardEvent| {
+        let Some(key) = keys::soft_key(&e.key()).filter(|_| has_focus_of(&app)) else {
+            return;
+        };
+        e.prevent_default();
+        let stroke = Input::Key(Stroke {
+            key,
+            shift: e.shift_key(),
+            ctrl: e.ctrl_key(),
+        });
+        let _ = proxy.send_event(Wake::Typed(vec![stroke]));
+    })
+}
+
+const SOFT_FIELD_ID: &str = "wimp-keys";
+
+/// The page's hidden text field and the button that focuses it.
+fn add_soft_keyboard(page: &Document) -> Result<HtmlTextAreaElement, JsValue> {
+    let body = page.body().ok_or("no body")?;
+    let field = element::<HtmlTextAreaElement>(page, "textarea")?;
+    field.set_id(SOFT_FIELD_ID);
+    for (name, value) in [
+        ("autocapitalize", "off"),
+        ("autocomplete", "off"),
+        ("autocorrect", "off"),
+        ("spellcheck", "false"),
+        ("aria-hidden", "true"),
+        (
+            "style",
+            "position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px;",
+        ),
+    ] {
+        field.set_attribute(name, value)?;
+    }
+    reset_soft_field(&field);
+    let button = element::<HtmlButtonElement>(page, "button")?;
+    button.set_id("wimp-keyboard");
+    button.set_text_content(Some("\u{2328}"));
+    button.set_title("Keyboard");
+    button.set_attribute(
+        "style",
+        "position: fixed; right: 12px; bottom: 12px; z-index: 1000; font-size: 24px; padding: 6px 10px;",
+    )?;
+    let focused = field.clone();
+    listen(&button, "click", move |_: Event| {
+        reset_soft_field(&focused);
+        let _ = focused.focus();
+    })?;
+    body.append_with_node_2(&field, &button)?;
+    Ok(field)
+}
+
+fn reset_soft_field(field: &HtmlTextAreaElement) {
+    field.set_value(keys::SOFT_FIELD);
+    let end = keys::SOFT_FIELD.len() as u32;
+    let _ = field.set_selection_range(end, end);
+}
+
+fn has_focus_of(app: &str) -> bool {
+    document()
+        .and_then(|d| d.body())
+        .and_then(|body| body.get_attribute(FOCUS))
+        .is_some_and(|owner| owner == app)
 }
 
 /// Whether `window` has the keyboard: its canvas is the page's focused

@@ -53,6 +53,13 @@ download. Applications build their page with wimp's `scripts/web.sh`
 that allows the page's own code and, through `CONNECT_SRC`, the shared
 space's server); see Releases.
 
+On touch screens, fingers stand in for the three buttons and the
+wheel: a tap is Select (two taps a double click), a finger moving drags
+with Select, a finger held still for half a second is Menu, two fingers
+tapping are Adjust, two fingers moving turn the wheel. A keyboard
+button at the bottom right brings up the soft keyboard; what is typed
+goes to the window last focused. Natively, touch screens work the same.
+
 Applications started with `frontend::run_restoring` get their windows
 back after the page reloads: a second after a change, what each view's
 `View::snapshot` gives (`snapshot::Document` for a window on a file,

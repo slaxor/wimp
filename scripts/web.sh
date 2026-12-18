@@ -49,6 +49,7 @@ page() {
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${binary}</title>
   ${favicon}
   <link rel="stylesheet" href="style.css">
@@ -66,6 +67,7 @@ body { margin: 0; padding: 8px; background: #777; font: 14px sans-serif; }
 #wimp-uploads { margin-bottom: 8px; color: #fff; }
 #wimp-uploads span { margin-left: 1em; }
 canvas { display: block; margin-bottom: 8px; outline: none; }
+canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #wimp-crashed { margin: 0 0 8px; padding: 8px; background: #d00; color: #fff; }
 .wimp-crash { margin: 8px 0; padding: 4px 8px; background: #ddd; color: #000; }
 .wimp-crash pre { max-height: 20em; overflow: auto; padding: 4px; background: #fff; }

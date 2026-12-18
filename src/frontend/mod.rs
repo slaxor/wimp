@@ -19,6 +19,7 @@ mod session;
 mod sharing;
 #[cfg_attr(not(unix), path = "sway_none.rs")]
 mod sway;
+mod touch;
 mod windows;
 
 use std::cell::RefCell;
@@ -69,6 +70,8 @@ enum Wake {
         expect(dead_code, reason = "natively the clipboard is the system's")
     )]
     Paste(bool),
+    /// The soft keyboard typed this, for the window last focused.
+    Typed(Vec<crate::input::Input>),
     /// This tab may host its session now: the tab that did stopped.
     #[cfg_attr(
         not(target_arch = "wasm32"),

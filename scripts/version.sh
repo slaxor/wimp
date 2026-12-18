@@ -4,8 +4,10 @@
 # Version, Nix hashes and release tags of this Cargo workspace.
 #
 #   version.sh bump 1.2.3     version into Cargo.toml and Cargo.lock, then hashes
+#   version.sh bump patch     the same with the last tag's next patch (or minor, major)
 #   version.sh hashes         outputHashes.json for Cargo's git dependencies
 #   version.sh release 1.2.3  bump, commit, tag v1.2.3, push branch and tag
+#   version.sh release patch  the same with the last tag's next patch (or minor, major)
 set -euo pipefail
 
 readonly semver='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'

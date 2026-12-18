@@ -108,6 +108,11 @@ pub fn nonce() -> [u8; 12] {
     unreachable!("natively nothing is shared")
 }
 
+/// Natively nothing else hosts.
+pub fn may_host(_app: &str, _id: &str) -> bool {
+    true
+}
+
 /// Natively no mounts are lent: there is no session to lend them to.
 pub fn lent_mounts() -> Vec<(String, crate::share::Mode)> {
     Vec::new()

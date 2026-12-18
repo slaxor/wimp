@@ -33,7 +33,7 @@ use winit::window::{Window, WindowAttributes};
 #[path = "web_share.rs"]
 mod share;
 
-pub use share::{Link, connect, nonce, owner, role, share_status};
+pub use share::{Link, connect, may_host, nonce, owner, role, share_status};
 pub use store::{borrow, borrowed, granted, lend, lent_mounts, take_asks};
 
 use super::Wake;

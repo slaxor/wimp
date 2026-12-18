@@ -125,6 +125,13 @@ impl<V: View> Windows<V> {
         }
     }
 
+    /// Starts without windows, `view` ready to make the first one asked
+    /// for (a new window, a file to open).
+    pub(super) fn waiting_with(mut self, view: Option<V>) -> Windows<V> {
+        self.idle = view;
+        self
+    }
+
     /// Keeps the windows in `session`, shares them as `role` says, and
     /// makes views from snapshots with `restore`.
     pub(super) fn keeping(
@@ -576,6 +583,7 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
             Wake::Share(on) => self.share_switched(on),
             Wake::Net(link, net) => self.net(event_loop, link, net),
             Wake::Paste(shift) => self.paste(event_loop, shift),
+            Wake::MayHost => self.may_host(),
         }
     }
 

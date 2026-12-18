@@ -394,8 +394,12 @@ fn window_message(window: u64, sent: &Sent) -> Message {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Standing {
     Alone,
-    Hosting { guests: u32 },
+    Hosting {
+        guests: u32,
+    },
     HostWaiting,
+    /// Another tab of this browser hosts; this one waits until it stops.
+    HostElsewhere,
     Guest,
     GuestWaiting,
 }
@@ -407,6 +411,7 @@ impl Standing {
             Standing::Alone => "alone".into(),
             Standing::Hosting { guests } => format!("hosting {guests}"),
             Standing::HostWaiting => "relay".into(),
+            Standing::HostElsewhere => "elsewhere".into(),
             Standing::Guest => "guest".into(),
             Standing::GuestWaiting => "waiting".into(),
         }
@@ -420,6 +425,7 @@ impl Standing {
         Some(match token {
             "alone" => Standing::Alone,
             "relay" => Standing::HostWaiting,
+            "elsewhere" => Standing::HostElsewhere,
             "guest" => Standing::Guest,
             "waiting" => Standing::GuestWaiting,
             _ => Standing::Hosting {
@@ -450,6 +456,7 @@ pub(super) fn summary<'a>(tokens: impl IntoIterator<Item = &'a str>) -> String {
         Some(1) => "Shared with 1 guest".into(),
         Some(n) => format!("Shared with {n} guests"),
         None if has(Standing::HostWaiting) => "Shared, waiting for the relay".into(),
+        None if has(Standing::HostElsewhere) => "Shared from another tab".into(),
         None if has(Standing::Guest) => "In a shared session".into(),
         None if has(Standing::GuestWaiting) => "Waiting for the owner to share".into(),
         None => String::new(),
@@ -742,7 +749,7 @@ mod tests {
 
     #[test]
     fn the_status_line_tells_the_best_standing() {
-        let cases: [(&[Standing], &str); 6] = [
+        let cases: [(&[Standing], &str); 8] = [
             (&[], ""),
             (&[Standing::Alone, Standing::Alone], ""),
             (
@@ -763,6 +770,11 @@ mod tests {
             (
                 &[Standing::HostWaiting, Standing::GuestWaiting],
                 "Shared, waiting for the relay",
+            ),
+            (&[Standing::HostElsewhere], "Shared from another tab"),
+            (
+                &[Standing::HostElsewhere, Standing::Hosting { guests: 2 }],
+                "Shared with 2 guests",
             ),
         ];
         for (standings, want) in cases {

@@ -27,6 +27,8 @@ pub(super) struct Shared {
     links: u64,
     retry_at: Option<Instant>,
     wait: Duration,
+    /// Another tab of this browser hosts the session.
+    elsewhere: bool,
 }
 
 struct Connection {
@@ -45,6 +47,7 @@ impl Default for Shared {
             links: 0,
             retry_at: None,
             wait: Duration::ZERO,
+            elsewhere: false,
         }
     }
 }
@@ -67,6 +70,7 @@ impl Shared {
         match (&self.role, open) {
             (Role::Alone, _) => Standing::Alone,
             (Role::Owner(_), Some(c)) => Standing::Hosting { guests: c.guests },
+            (Role::Owner(_), None) if self.elsewhere => Standing::HostElsewhere,
             (Role::Owner(_), None) => Standing::HostWaiting,
             (Role::Guest(_), Some(_)) => Standing::Guest,
             (Role::Guest(_), None) => Standing::GuestWaiting,
@@ -83,9 +87,14 @@ impl<V: View> Windows<V> {
             Role::Owner(owner) => (owner.id(), Some(owner.proof()), owner.key.clone()),
             Role::Guest(guest) => (guest.id.clone(), None, guest.key.clone()),
         };
+        let hosting = proof.is_some();
+        self.shared.elsewhere = hosting && !platform::may_host(&self.app, &id);
+        if self.shared.elsewhere {
+            self.show_status();
+            return;
+        }
         self.shared.links += 1;
         let number = self.shared.links;
-        let hosting = proof.is_some();
         match platform::connect(&self.app, &id, proof, number) {
             Ok(link) => {
                 let nonce = Box::new(platform::nonce);
@@ -237,6 +246,13 @@ impl<V: View> Windows<V> {
                 let dir = platform::granted(grant);
                 self.arrived(event_loop, &dir, Vec::new());
             }
+        }
+    }
+
+    /// The lock to host came: this tab, waiting for it, connects.
+    pub(super) fn may_host(&mut self) {
+        if self.shared.elsewhere && self.shared.connection.is_none() {
+            self.connect();
         }
     }
 

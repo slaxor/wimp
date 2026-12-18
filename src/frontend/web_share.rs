@@ -127,6 +127,55 @@ impl Drop for Link {
     }
 }
 
+thread_local! {
+    /// The host lock this tab asked for, and whether it holds it.
+    static HOST_LOCK: std::cell::RefCell<Option<(String, bool)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Whether this tab may host `app` in session `id`. One tab of the
+/// browser at a time: two would take the session from each other, the
+/// guests dropped each time. The tab that asks first gets the lock (Web
+/// Locks) and keeps it while it is open; the next one waits for it and
+/// hears [`Wake::MayHost`] when it gets it. Without Web Locks every tab
+/// may.
+pub fn may_host(app: &str, id: &str) -> bool {
+    let name = format!("wimp:host:{id}:{app}");
+    let asked = HOST_LOCK.with_borrow(|lock| lock.clone());
+    match asked {
+        Some((held, true)) if held == name => return true,
+        Some((asked, false)) if asked == name => return false,
+        _ => {}
+    }
+    match ask_for_lock(&name) {
+        Ok(()) => {
+            HOST_LOCK.set(Some((name, false)));
+            false
+        }
+        Err(e) => {
+            web_sys::console::warn_1(
+                &format!("{app}: sharing: no Web Locks ({e:?}), this tab hosts").into(),
+            );
+            true
+        }
+    }
+}
+
+/// `navigator.locks.request(name, held)`, where `held` notes the lock
+/// and keeps it, by never ending.
+fn ask_for_lock(name: &str) -> Result<(), JsValue> {
+    let navigator = web_sys::window().ok_or("no window")?.navigator();
+    let locks = js_sys::Reflect::get(&navigator, &"locks".into())?;
+    let request: js_sys::Function = js_sys::Reflect::get(&locks, &"request".into())?.dyn_into()?;
+    let named = name.to_owned();
+    let held = Closure::once_into_js(move |_lock: JsValue| -> JsValue {
+        HOST_LOCK.set(Some((named, true)));
+        wake(Wake::MayHost);
+        js_sys::Promise::new(&mut |_, _| {}).into()
+    });
+    request.call2(&locks, &name.into(), &held)?;
+    Ok(())
+}
+
 /// Connects `app` to session `id`, as host with `proof`, else as guest.
 /// What happens on it wakes the event loop as connection `number`.
 pub fn connect(app: &str, id: &str, proof: Option<String>, number: u64) -> Result<Link, String> {

@@ -20,7 +20,6 @@ demo-web:
     python3 -m http.server --directory target/web
 
 # The desktop with the demo on its icon bar, on http://localhost:8080,
-
 # with a relay for shared sessions.
 desktop:
     scripts/web.sh --example demo
@@ -54,6 +53,7 @@ update-apps target=apps:
         )
     done
 
+# Sets the version: 1.2.3, or the last tag's next major, minor or patch.
 bump version='patch':
     scripts/version.sh bump {{ version }}
 

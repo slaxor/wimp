@@ -69,6 +69,12 @@ enum Wake {
         expect(dead_code, reason = "natively the clipboard is the system's")
     )]
     Paste(bool),
+    /// This tab may host its session now: the tab that did stopped.
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        expect(dead_code, reason = "natively one process hosts")
+    )]
+    MayHost,
 }
 
 /// What a connection to the relay reports.
@@ -141,8 +147,9 @@ pub fn run<V: View + 'static>(
 ///
 /// The page's Share button shows the windows to guests through the
 /// relay (see [`crate::share`]); on a guest's page, a session link,
-/// `restore` makes the owner's windows and nothing is kept. Natively
-/// this is [`run`].
+/// `restore` makes the owner's windows and nothing is kept, and the
+/// first of `views` opens no window of its own: it makes the guest's own
+/// new windows, asked for there. Natively this is [`run`].
 ///
 /// ```no_run
 /// # use wimp::app::{Action, View};
@@ -178,7 +185,9 @@ pub fn run_restoring<V: View + 'static>(
     let mut restore: Restore<V> = Box::new(restore);
     let role = platform::role();
     if matches!(role, Role::Guest(_)) {
-        let windows = Windows::new(app, size, Vec::new()).keeping(None, role, restore);
+        let windows = Windows::new(app, size, Vec::new())
+            .waiting_with(views.into_iter().next())
+            .keeping(None, role, restore);
         return start(app, windows);
     }
     let (session, kept) = Session::load(app);

@@ -10,5 +10,56 @@
 </head>
 <body>
   <nav id="iconbar"></nav>
+  <template id="help">
+    <h2>How</h2>
+    <p>Click <b>Apps</b> on the left of the icon bar, then double click an
+      application to start it. Running applications sit on the right of
+      the bar: click one for another window.</p>
+    <table>
+      <tr><th></th><th>Mouse</th><th>Touch</th></tr>
+      <tr><td>Select</td><td>left button</td><td>tap; a moving finger drags</td></tr>
+      <tr><td>Menu</td><td>middle button</td><td>hold a finger still for half a second</td></tr>
+      <tr><td>Adjust</td><td>right button</td><td>tap with two fingers</td></tr>
+      <tr><td>Scroll</td><td>wheel</td><td>move two fingers</td></tr>
+    </table>
+    <p>Almost everything is in the menus: press Menu over a window.
+      <b>Info</b>, first in the menu, says which version runs. Windows move
+      by their title bar; the icons in their corners send them back, close
+      them, toggle their size and resize them. On a touch screen the
+      keyboard button at the bottom right brings up the keyboard.</p>
+    <p><b>Files</b>: Filer shows them. <code>/home</code> is this browser's
+      own storage, a few megabytes; files come in by the upload field or by
+      dropping them on the page, and go out as downloads. Other top-level
+      directories are buckets on S3 servers you set up under
+      <b>Mounts</b> on an application's page, or import from a file.</p>
+    <p><b>Sharing</b>: <b>Share</b> on an application's page makes a link.
+      Whoever has it sees your windows and works in them with you, while you
+      share; <b>Stop sharing</b> ends it. A mount's <code>share</code> line
+      (<code>ro</code>, <code>wo</code>, <code>rw</code>) lends it to the
+      session; without one, guests see none of your files.</p>
+
+    <h2>Why</h2>
+    <p>Honestly: this is an experiment, a solution still looking for its
+      problem. What it already has is rare for an application in the cloud:
+      your data stays yours.</p>
+    <ul>
+      <li>No account, nothing to sign up for. Files stay in your browser, or
+        in a bucket you choose and hold the keys to.</li>
+      <li>Shared sessions are encrypted end to end. The relay between you and
+        your guests only passes on what it cannot read; guests reach your
+        files by links that run out within minutes, never by your keys.</li>
+      <li>Free software, under the GNU GPL version 3.</li>
+    </ul>
+    <p>And it looks like RISC OS, whose way of working with windows, menus
+      and files still holds up.</p>
+
+    <h2>Who</h2>
+    <p>Made by Sascha Teske at Microprojects GmbH, Hamburg. Questions, ideas,
+      requests for features or for a version of your own:
+      <a href="mailto:sascha.teske@microprojects.de">sascha.teske@microprojects.de</a>.</p>
+    <p class="small">Legal notice (Impressum): <a href="https://www.microprojects.de/">microprojects.de</a>.
+      RISC OS is a trademark of its owner; this is not affiliated with or
+      endorsed by them.</p>
+  </template>
 </body>
 </html>

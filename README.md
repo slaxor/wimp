@@ -53,6 +53,11 @@ download. Applications build their page with wimp's `scripts/web.sh`
 that allows the page's own code and, through `CONNECT_SRC`, the shared
 space's server); see Releases.
 
+The desktop's Help icon, on the right of the icon bar, opens a short
+help: how to use it, why it exists, who to ask. It never opens by
+itself; its label is lit until it was opened once. The text is the
+`<template id="help">` in `desktop/index.html`.
+
 On touch screens, fingers stand in for the three buttons and the
 wheel: a tap is Select (two taps a double click), a finger moving drags
 with Select, a finger held still for half a second is Menu, two fingers

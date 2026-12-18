@@ -9,13 +9,16 @@
 // session's page (/<id>#<key>) every application starts, to show the
 // owner's windows. An application asks for another to open a file with
 // a wimp-run event, {app, path}: the page starts that one if needed and
-// passes the path on as wimp-open.
+// passes the path on as wimp-open. The Help icon on the far right opens
+// the help, the page's <template id="help">; it never opens by itself,
+// and its label is lit only until the first visit opened it.
 
 const LAUNCH_EVENT = "wimp-launch";
 const RUN_EVENT = "wimp-run";
 const OPEN_EVENT = "wimp-open";
 const SESSION = "wimp:session:";
 const SHARED_SESSION = /^\/[A-Za-z0-9_-]{43}$/;
+const HELP_SEEN = "wimp:help-seen";
 const started = new Map();
 
 async function applications() {
@@ -117,9 +120,9 @@ function draggable(win, handle) {
   });
 }
 
-// The Apps window: a Select click picks an icon, a double click starts
-// its application.
-function appsWindow(apps) {
+// A window of the page's own, hidden: a title bar that moves it, with a
+// close icon; `work` is for its contents.
+function pageWindow(heading) {
   const win = element("section", "window");
   const title = element("header", "title");
   const close = element("button", "close");
@@ -127,8 +130,24 @@ function appsWindow(apps) {
   const work = element("div", "work");
   win.hidden = true;
   close.title = "Close";
-  name.textContent = "Apps";
+  name.textContent = heading;
   title.append(close, name);
+  win.append(title, work);
+  close.addEventListener("click", () => (win.hidden = true));
+  win.addEventListener("pointerdown", () => raise(win));
+  draggable(win, title);
+  return { win, work };
+}
+
+function show(win) {
+  win.hidden = false;
+  raise(win);
+}
+
+// The Apps window: a Select click picks an icon, a double click starts
+// its application.
+function appsWindow(apps) {
+  const { win, work } = pageWindow("Apps");
   for (const app of apps) {
     const button = icon(sprite(app), app.title, `Double click: start ${app.title}`);
     button.addEventListener("click", () => {
@@ -138,11 +157,45 @@ function appsWindow(apps) {
     button.addEventListener("dblclick", () => launch(app));
     work.append(button);
   }
-  win.append(title, work);
-  close.addEventListener("click", () => (win.hidden = true));
-  win.addEventListener("pointerdown", () => raise(win));
-  draggable(win, title);
   return win;
+}
+
+function helpWindow() {
+  const { win, work } = pageWindow("Help");
+  win.classList.add("help");
+  work.append(document.getElementById("help").content.cloneNode(true));
+  return win;
+}
+
+function seen() {
+  try {
+    return localStorage.getItem(HELP_SEEN) !== null;
+  } catch {
+    return true;
+  }
+}
+
+function noteSeen() {
+  try {
+    localStorage.setItem(HELP_SEEN, "1");
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function helpIcon(win) {
+  const image = element("img", "sprite");
+  image.src = "help.svg";
+  image.alt = "";
+  const button = icon(image, "Help", "How, why and who");
+  button.classList.toggle("selected", !seen());
+  button.addEventListener("click", () => {
+    button.classList.remove("selected");
+    noteSeen();
+    show(win);
+  });
+  return button;
 }
 
 function appsIcon(win) {
@@ -150,10 +203,7 @@ function appsIcon(win) {
   image.src = "apps.svg";
   image.alt = "";
   const button = icon(image, "Apps", "Open the Apps window");
-  button.addEventListener("click", () => {
-    win.hidden = false;
-    raise(win);
-  });
+  button.addEventListener("click", () => show(win));
   return button;
 }
 
@@ -179,10 +229,11 @@ const bar = document.getElementById("iconbar");
 try {
   const apps = await applications();
   const win = appsWindow(apps);
+  const help = helpWindow();
   const running = element("div", "running");
   running.id = "running";
-  document.body.append(win);
-  bar.append(appsIcon(win), running);
+  document.body.append(win, help);
+  bar.append(appsIcon(win), running, helpIcon(help));
   listenForRun(apps);
   const guest = SHARED_SESSION.test(location.pathname) && location.hash.length > 1;
   apps.filter((app) => guest || keptWindows(app)).forEach(start);

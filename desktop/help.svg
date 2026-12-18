@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 34" width="34" height="34">
+  <!-- SPDX-License-Identifier: GPL-3.0-only -->
+  <rect x="3" y="3" width="28" height="28" rx="4" fill="#ffffcc" stroke="#000" stroke-width="2"/>
+  <path d="M12.5 13.5 a4.5 4.5 0 1 1 6.8 3.9 c-1.6 1 -2.3 1.8 -2.3 3.6 v1" fill="none" stroke="#004499" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="17" cy="26" r="1.9" fill="#004499"/>
+</svg>

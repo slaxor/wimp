@@ -450,7 +450,7 @@ fn add_soft_keyboard(page: &Document) -> Result<HtmlTextAreaElement, JsValue> {
     button.set_title("Keyboard");
     button.set_attribute(
         "style",
-        "position: fixed; right: 12px; bottom: 12px; z-index: 1000; font-size: 24px; padding: 6px 10px;",
+        "position: fixed; right: 12px; bottom: calc(12px + var(--wimp-bar, 0px)); z-index: 1000; font-size: 24px; padding: 6px 10px;",
     )?;
     let focused = field.clone();
     listen(&button, "click", move |_: Event| {

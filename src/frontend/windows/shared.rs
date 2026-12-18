@@ -362,7 +362,7 @@ impl<V: View> Windows<V> {
 
     fn flush(&mut self) {
         if let Some(connection) = &mut self.shared.connection {
-            let outbox: Vec<Vec<u8>> = connection.sharing.outbox.drain(..).collect();
+            let outbox = std::mem::take(&mut connection.sharing.outbox);
             for data in outbox {
                 if platform::debugging("share") {
                     let what = connection.sharing.describe(&data);

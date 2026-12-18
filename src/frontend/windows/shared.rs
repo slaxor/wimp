@@ -2,7 +2,9 @@
 //! The windows in a shared session (see [`crate::share`]): the
 //! connection to the relay, and [`Sharing`] between it and the windows.
 //! A connection that is lost is tried again, sooner at first; a guest's
-//! windows from the host close with it.
+//! windows from the host close with it, and what the host lent it.
+
+use std::path::Path;
 
 use web_time::{Duration, Instant};
 use winit::event_loop::ActiveEventLoop;
@@ -160,6 +162,9 @@ impl<V: View> Windows<V> {
             return;
         };
         let hosting = connection.sharing.is_host();
+        if hosting {
+            connection.sharing.offer(platform::lent_mounts());
+        }
         let current: Vec<Current> = self
             .wins
             .iter()
@@ -221,6 +226,43 @@ impl<V: View> Windows<V> {
                     self.close(event_loop, i);
                 }
             }
+            Effect::Lend { peer, id, dir } => {
+                let grant = platform::lend(&dir);
+                if let Some(connection) = &mut self.shared.connection {
+                    connection.sharing.answer(peer, id, grant);
+                }
+            }
+            Effect::Offered(mounts) => self.borrow(event_loop, mounts),
+            Effect::Granted(grant) => {
+                let dir = platform::granted(grant);
+                self.arrived(event_loop, &dir, Vec::new());
+            }
+        }
+    }
+
+    /// Guest: what the store asked the host for goes out.
+    pub(super) fn ask_lent(&mut self) {
+        let Some(connection) = self.shared.connection.as_mut().filter(|c| c.open) else {
+            return;
+        };
+        if connection.sharing.is_host() {
+            return;
+        }
+        for dir in platform::take_asks() {
+            connection.sharing.ask(dir);
+        }
+        self.flush();
+    }
+
+    /// Guest: the host lends `mounts` now; the windows on the top and on
+    /// what was or is lent look again.
+    fn borrow(&mut self, event_loop: &ActiveEventLoop, mounts: Vec<(String, crate::share::Mode)>) {
+        let before = platform::borrowed();
+        platform::borrow(mounts.clone());
+        let tops = before.into_iter().chain(mounts).map(|(name, _)| name);
+        self.arrived(event_loop, Path::new("/"), Vec::new());
+        for name in tops {
+            self.arrived(event_loop, &Path::new("/").join(name), Vec::new());
         }
     }
 
@@ -284,6 +326,7 @@ impl<V: View> Windows<V> {
             while let Some(i) = self.wins.iter().position(|w| w.remote.is_some()) {
                 self.close(event_loop, i);
             }
+            self.borrow(event_loop, Vec::new());
         }
         self.retry_later();
     }

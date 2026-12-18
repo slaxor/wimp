@@ -8,10 +8,13 @@
 //! A guest's own edits win over what it hears meanwhile: a window it
 //! changed is left alone until the host's echo of that change arrives,
 //! and an echo of an older edit is ignored.
+//!
+//! The host also offers the mounts it lends; a guest asks for their
+//! directories and gets them granted (see [`crate::share::Grant`]).
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::share::{Key, Message, Spot, frame, unframe};
+use crate::share::{Grant, Key, Message, Mode, Spot, frame, unframe};
 
 /// One of this browser's windows, as sharing sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +38,13 @@ pub(super) enum Effect {
     },
     /// Guest: the host closed this window.
     Close { window: u64 },
+    /// Host: a guest asks for this directory; answer with
+    /// [`Sharing::answer`].
+    Lend { peer: u32, id: u32, dir: String },
+    /// Guest: the host lends these mounts now.
+    Offered(Vec<(String, Mode)>),
+    /// Guest: the host's answer to [`Sharing::ask`].
+    Granted(Grant),
 }
 
 pub(super) struct Sharing {
@@ -58,6 +68,8 @@ struct Host {
     taking: HashMap<u64, (u32, u32)>,
     /// The window's snapshot right after a guest's edit, and whose.
     made: HashMap<u64, (u32, u32, Vec<u8>)>,
+    /// The mounts the guests last heard were lent.
+    offered: Vec<(String, Mode)>,
 }
 
 #[derive(Clone)]
@@ -73,6 +85,8 @@ struct Guest {
     /// This guest's number at the relay, once welcomed.
     me: Option<u32>,
     shown: HashMap<u64, Shown>,
+    /// Counts the questions asked.
+    asked: u32,
 }
 
 #[derive(Default)]
@@ -151,8 +165,12 @@ impl Sharing {
                     .iter()
                     .map(|(&window, s)| window_message(window, s))
                     .collect();
+                let offer = (!host.offered.is_empty()).then(|| Message::Offer {
+                    mounts: host.offered.clone(),
+                });
                 for message in [Message::Welcome { guest: peer }]
                     .into_iter()
+                    .chain(offer)
                     .chain(windows)
                 {
                     let sealed = self.seal(&message);
@@ -168,6 +186,7 @@ impl Sharing {
                 host.taking.insert(window, (peer, edit));
                 vec![Effect::Take { window, snapshot }]
             }
+            Message::Ask { id, dir } => vec![Effect::Lend { peer, id, dir }],
             _ => Vec::new(),
         }
     }
@@ -217,6 +236,8 @@ impl Sharing {
                 guest.shown.remove(&window);
                 vec![Effect::Close { window }]
             }
+            Message::Offer { mounts } => vec![Effect::Offered(mounts)],
+            Message::Grant { grant, .. } => vec![Effect::Granted(grant)],
             _ => Vec::new(),
         }
     }
@@ -232,6 +253,38 @@ impl Sharing {
             }
             Side::Guest(guest) => guest.shown.entry(window).or_default().baseline = snapshot,
         }
+    }
+
+    /// Host: lends `mounts` now; guests hear of it if that changed.
+    pub fn offer(&mut self, mounts: Vec<(String, Mode)>) {
+        let Side::Host(host) = &mut self.side else {
+            return;
+        };
+        if host.offered == mounts {
+            return;
+        }
+        host.offered.clone_from(&mounts);
+        let sealed = self.seal(&Message::Offer { mounts });
+        self.outbox.push(frame(0, &sealed));
+    }
+
+    /// Host: `grant` answers the question `id` of guest `peer`.
+    pub fn answer(&mut self, peer: u32, id: u32, grant: Grant) {
+        if self.is_host() {
+            let sealed = self.seal(&Message::Grant { id, grant });
+            self.outbox.push(frame(peer, &sealed));
+        }
+    }
+
+    /// Guest: asks the host for the directory `dir` of a lent mount.
+    pub fn ask(&mut self, dir: String) {
+        let Side::Guest(guest) = &mut self.side else {
+            return;
+        };
+        guest.asked += 1;
+        let id = guest.asked;
+        let sealed = self.seal(&Message::Ask { id, dir });
+        self.outbox.push(sealed);
     }
 
     /// A guest closed one of the host's windows here.
@@ -438,9 +491,17 @@ mod tests {
         /// The host's views keep what they show when a guest's edit comes,
         /// as a view does that leaves out what only the guest sees.
         host_ignores: bool,
+        /// What the guest heard is lent, and was granted.
+        offered: Vec<(String, Mode)>,
+        granted: Vec<Grant>,
     }
 
     impl Pair {
+        /// The key the pair seals with.
+        fn key(&self) -> Key {
+            Owner::new([6; 64]).key
+        }
+
         fn new(windows: &[(u64, &str)]) -> Pair {
             let key = Owner::new([6; 64]).key;
             let mut pair = Pair {
@@ -452,6 +513,8 @@ mod tests {
                     .collect(),
                 guest_windows: Rc::default(),
                 host_ignores: false,
+                offered: Vec::new(),
+                granted: Vec::new(),
             };
             pair.host_tick();
             pair.deliver();
@@ -485,14 +548,24 @@ mod tests {
                 for data in std::mem::take(&mut self.guest.outbox) {
                     let effects = self.host.received(&frame(1, &data), |_| None);
                     for effect in effects {
-                        let Effect::Take { window, snapshot } = effect else {
-                            panic!("a host only takes: {effect:?}");
-                        };
-                        if !self.host_ignores {
-                            self.host_windows.insert(window, snapshot);
+                        match effect {
+                            Effect::Take { window, snapshot } => {
+                                if !self.host_ignores {
+                                    self.host_windows.insert(window, snapshot);
+                                }
+                                let shown = self.host_windows[&window].clone();
+                                self.host.done(window, shown);
+                            }
+                            Effect::Lend { peer, id, dir } => {
+                                let grant = Grant {
+                                    problem: format!("lent to {peer}"),
+                                    dir,
+                                    ..Grant::default()
+                                };
+                                self.host.answer(peer, id, grant);
+                            }
+                            _ => panic!("a host takes and lends: {effect:?}"),
                         }
-                        let shown = self.host_windows[&window].clone();
-                        self.host.done(window, shown);
                     }
                 }
                 for data in std::mem::take(&mut self.host.outbox) {
@@ -514,7 +587,11 @@ mod tests {
                             Effect::Close { window } => {
                                 self.guest_windows.borrow_mut().remove(&window);
                             }
-                            Effect::Take { .. } => panic!("a guest takes nothing"),
+                            Effect::Offered(mounts) => self.offered = mounts,
+                            Effect::Granted(grant) => self.granted.push(grant),
+                            Effect::Take { .. } | Effect::Lend { .. } => {
+                                panic!("a guest takes and lends nothing")
+                            }
                         }
                     }
                 }
@@ -587,6 +664,50 @@ mod tests {
         pair.host_tick();
         pair.deliver();
         assert_eq!(pair.guest_has(), [(1, "host".into())]);
+    }
+
+    #[test]
+    fn mounts_are_offered_when_they_change_and_to_who_comes_later() {
+        let mut pair = Pair::new(&[(1, "a")]);
+        let lent = vec![("shared".to_owned(), Mode::Read)];
+        pair.host.offer(lent.clone());
+        pair.deliver();
+        assert_eq!(pair.offered, lent);
+
+        pair.host.offer(lent.clone());
+        assert!(pair.host.outbox.is_empty(), "no news, nothing sent");
+
+        let key = pair.key();
+        let mut later = Sharing::guest(key.clone(), counter());
+        let hello = later.outbox.remove(0);
+        pair.host.received(&frame(2, &hello), |_| None);
+        let heard: Vec<Message> = std::mem::take(&mut pair.host.outbox)
+            .iter()
+            .filter_map(|data| unframe(data).filter(|(peer, _)| *peer == 2))
+            .filter_map(|(_, sealed)| key.open(sealed))
+            .filter_map(|m| Message::decode(&m))
+            .collect();
+        assert!(
+            heard.contains(&Message::Offer { mounts: lent }),
+            "{heard:?}"
+        );
+
+        pair.host.offer(Vec::new());
+        pair.deliver();
+        assert_eq!(pair.offered, [], "lending stopped");
+    }
+
+    #[test]
+    fn questions_are_lent_to_the_guest_who_asked() {
+        let mut pair = Pair::new(&[]);
+        pair.guest.ask("/shared/noten".into());
+        pair.deliver();
+        let answers: Vec<(&str, &str)> = pair
+            .granted
+            .iter()
+            .map(|g| (g.dir.as_str(), g.problem.as_str()))
+            .collect();
+        assert_eq!(answers, [("/shared/noten", "lent to 1")]);
     }
 
     #[test]

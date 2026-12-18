@@ -23,6 +23,8 @@
 #[cfg_attr(target_arch = "wasm32", path = "web/mod.rs")]
 pub(crate) mod backend;
 #[cfg(any(test, target_arch = "wasm32"))]
+mod lending;
+#[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) mod mounts;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) mod multipart;
@@ -41,6 +43,43 @@ pub use s3::Shared;
 #[cfg(target_arch = "wasm32")]
 pub fn mounts() -> Result<Mounts, Vec<String>> {
     backend::shared::mounts()
+}
+
+/// Host of a shared session: the mounts guests may use, and how.
+#[cfg(target_arch = "wasm32")]
+pub fn lent_mounts() -> Vec<(String, crate::share::Mode)> {
+    backend::lent_mounts()
+}
+
+/// Host: what a guest may have of the directory `dir`.
+#[cfg(target_arch = "wasm32")]
+pub fn lend(dir: &str) -> crate::share::Grant {
+    backend::lend(dir)
+}
+
+/// Guest of a shared session: the host lends `mounts` now, none once
+/// the session ends.
+#[cfg(target_arch = "wasm32")]
+pub fn borrow(mounts: Vec<(String, crate::share::Mode)>) {
+    backend::lent::offered(mounts);
+}
+
+/// Guest: the mounts the host lends now.
+#[cfg(target_arch = "wasm32")]
+pub fn borrowed() -> Vec<(String, crate::share::Mode)> {
+    backend::lent::mounts()
+}
+
+/// Guest: the host's answer came; the directory it is for.
+#[cfg(target_arch = "wasm32")]
+pub fn granted(grant: crate::share::Grant) -> PathBuf {
+    backend::lent::granted(grant)
+}
+
+/// Guest: the directories to ask the host for.
+#[cfg(target_arch = "wasm32")]
+pub fn take_asks() -> Vec<String> {
+    backend::lent::take_asks()
 }
 
 /// Makes `mounts` the browser's mount table.

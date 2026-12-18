@@ -108,6 +108,38 @@ pub fn nonce() -> [u8; 12] {
     unreachable!("natively nothing is shared")
 }
 
+/// Natively no mounts are lent: there is no session to lend them to.
+pub fn lent_mounts() -> Vec<(String, crate::share::Mode)> {
+    Vec::new()
+}
+
+/// Never called natively, as nothing is shared.
+pub fn lend(dir: &str) -> crate::share::Grant {
+    crate::share::Grant {
+        dir: dir.to_owned(),
+        problem: "sharing needs the browser".into(),
+        ..crate::share::Grant::default()
+    }
+}
+
+/// Natively nothing is borrowed.
+pub fn borrow(_mounts: Vec<(String, crate::share::Mode)>) {}
+
+/// Natively nothing is borrowed.
+pub fn borrowed() -> Vec<(String, crate::share::Mode)> {
+    Vec::new()
+}
+
+/// Never called natively, as nothing is shared.
+pub fn granted(grant: crate::share::Grant) -> std::path::PathBuf {
+    std::path::PathBuf::from(grant.dir)
+}
+
+/// Natively nothing is asked for.
+pub fn take_asks() -> Vec<String> {
+    Vec::new()
+}
+
 /// Takes a closed window off the screen: dropping it does.
 pub fn remove(_window: &Window) {}
 

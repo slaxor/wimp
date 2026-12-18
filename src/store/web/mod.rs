@@ -1,20 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The store in the browser: local storage, except for the top-level
-//! directories the mount table makes buckets on S3 servers.
+//! directories the mount table makes buckets on S3 servers, and those
+//! the host of a shared session lends, which cover them meanwhile.
 
+pub(crate) mod lent;
 mod local;
 pub(crate) mod shared;
 pub(crate) mod transfer;
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, Url};
 
-use super::Entry;
+use super::{Entry, lending};
+use crate::share::{Grant, Mode};
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
+    if lent::covers(path) {
+        return lent::read(path);
+    }
     match shared::at(path) {
         Some((space, key)) => space.get(&key),
         None => local::read(path),
@@ -30,15 +36,18 @@ const SHARED_LARGEST: u64 = 5 * 1024 * 1024 * 1024 * 1024;
 
 /// The largest file that can be stored in `dir`, in bytes.
 pub fn largest_file(dir: &Path) -> u64 {
+    if lent::covers(dir) {
+        return lent::LARGEST;
+    }
     match shared::at(dir) {
         Some(_) => SHARED_LARGEST,
         None => LOCAL_LARGEST,
     }
 }
 
-/// Whether `path` is in a mount.
+/// Whether `path` is in a mount of this browser's.
 pub fn is_shared(path: &Path) -> bool {
-    shared::at(path).is_some()
+    !lent::covers(path) && shared::at(path).is_some()
 }
 
 pub fn unfinished_uploads(dir: &Path) -> Vec<super::Unfinished> {
@@ -62,6 +71,9 @@ pub fn abandon_upload(path: &Path) -> io::Result<()> {
 }
 
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if lent::covers(path) {
+        return lent::write(path, bytes);
+    }
     match shared::at(path) {
         Some((space, key)) => space.put(&key, bytes),
         None => local::write(path, bytes),
@@ -69,6 +81,9 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 pub fn create_dir_all(path: &Path) -> io::Result<()> {
+    if lent::covers(path) {
+        return lent::create_dir_all(path);
+    }
     match shared::at(path) {
         Some((space, key)) => space.create_dir(&key),
         None => local::create_dir_all(path),
@@ -76,6 +91,9 @@ pub fn create_dir_all(path: &Path) -> io::Result<()> {
 }
 
 pub fn remove_dir(path: &Path) -> io::Result<()> {
+    if lent::covers(path) {
+        return lent::remove_dir(path);
+    }
     match shared::at(path) {
         Some((space, key)) => space.remove_dir(&key),
         None => local::remove_dir(path),
@@ -89,6 +107,9 @@ pub fn rename(_from: &Path, _to: &Path) -> io::Result<()> {
 }
 
 pub fn remove_file(path: &Path) -> io::Result<()> {
+    if lent::covers(path) {
+        return lent::remove_file(path);
+    }
     match shared::at(path) {
         Some((space, key)) => space.delete(&key),
         None => local::remove_file(path),
@@ -96,22 +117,30 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
 }
 
 pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
+    if lent::covers(dir) {
+        return lent::list(dir);
+    }
     if let Some((space, key)) = shared::at(dir) {
         return space.list(&key);
     }
     let mut entries = local::list(dir)?;
     if dir.parent().is_none() {
         let mounts = shared::mounts().unwrap_or_default();
-        entries.retain(|e| mounts.get(&e.name).is_none());
-        entries.extend(mounts.names().map(|name| Entry {
-            name: name.into(),
-            dir: true,
-        }));
+        let lent: Vec<String> = lent::mounts().into_iter().map(|(name, _)| name).collect();
+        let tops = mounts.names().map(str::to_owned).chain(lent);
+        let mut tops: Vec<String> = tops.collect();
+        tops.sort();
+        tops.dedup();
+        entries.retain(|e| !tops.contains(&e.name));
+        entries.extend(tops.into_iter().map(|name| Entry { name, dir: true }));
     }
     Ok(entries)
 }
 
 pub fn is_dir(path: &Path) -> bool {
+    if lent::covers(path) {
+        return lent::is_dir(path);
+    }
     match shared::at(path) {
         Some((space, key)) => space.is_dir(&key),
         None => local::is_dir(path),
@@ -119,10 +148,52 @@ pub fn is_dir(path: &Path) -> bool {
 }
 
 pub fn is_file(path: &Path) -> bool {
+    if lent::covers(path) {
+        return lent::is_file(path);
+    }
     match shared::at(path) {
         Some((space, key)) => space.is_file(&key),
         None => local::is_file(path),
     }
+}
+
+/// The host's mounts that guests may use, and how.
+pub fn lent_mounts() -> Vec<(String, Mode)> {
+    shared::mounts()
+        .unwrap_or_default()
+        .0
+        .into_iter()
+        .filter(|m| m.share != Mode::None)
+        .map(|m| (m.name, m.share))
+        .collect()
+}
+
+/// What a guest may have of `dir`, as the host's mount table says.
+pub fn lend(dir: &str) -> Grant {
+    let path = Path::new(dir);
+    let plain = path.is_absolute()
+        && path
+            .components()
+            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
+    if !plain {
+        return lending::refused(dir, "not a directory of a lent mount");
+    }
+    let Ok(mounts) = shared::mounts() else {
+        return lending::refused(dir, "the host's mount table does not read");
+    };
+    let Some((mount, key)) = mounts.at(path).filter(|(m, _)| m.share != Mode::None) else {
+        return lending::refused(dir, "not lent");
+    };
+    let entries = if mount.share.reads() {
+        match mount.space.list(&key) {
+            Ok(entries) => entries,
+            Err(e) => return lending::refused(dir, e.to_string()),
+        }
+    } else {
+        Vec::new()
+    };
+    let now = (js_sys::Date::now() / 1000.0) as u64;
+    lending::grant(&mount.space, mount.share, dir, &key, &entries, now)
 }
 
 pub fn home() -> Option<PathBuf> {
@@ -136,7 +207,7 @@ pub fn current_dir() -> Option<PathBuf> {
 /// A file in a mount is already kept off the page, like a native one:
 /// only local storage's files are downloaded.
 pub fn download(path: &Path) -> io::Result<()> {
-    if is_shared(path) {
+    if is_shared(path) || lent::covers(path) {
         return Ok(());
     }
     let url = blob_url(path, "application/octet-stream")?;

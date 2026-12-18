@@ -13,9 +13,11 @@
 //! access_key = GK31c2f218a2e44f485b94239e
 //! secret_key = b892c0665f0ada8a4755dae98baa3b133590e11dae3bcc1f
 //!
-//! # /projects: what is under projects/ in the same bucket
+//! # /projects: what is under projects/ in the same bucket, which
+//! # guests of a shared session may read
 //! [projects]
 //! type = s3
+//! share = ro
 //! endpoint = https://objs.example.org
 //! bucket = shared
 //! prefix = projects
@@ -23,11 +25,14 @@
 //! secret_key = b892c0665f0ada8a4755dae98baa3b133590e11dae3bcc1f
 //! ```
 //!
-//! `/home` is always local storage and cannot be a mount.
+//! `/home` is always local storage and cannot be a mount. `share` says
+//! what guests of a shared session may do in a mount: `none` (the
+//! default), `ro`, `wo` or `rw` (see [`Mode`]).
 
 use std::path::{Component, Path};
 
 use super::s3::Shared;
+use crate::share::Mode;
 
 /// The directory that stays local storage.
 pub const HOME: &str = "home";
@@ -40,6 +45,8 @@ pub struct Mount {
     /// The bucket, where in it the mount starts, and the key that may
     /// use it.
     pub space: Shared,
+    /// What guests of a shared session may do in it.
+    pub share: Mode,
 }
 
 /// Every mount, in the order of the file.
@@ -52,6 +59,7 @@ struct Section {
     line: usize,
     kind: Option<String>,
     space: Shared,
+    share: Mode,
 }
 
 impl Mounts {
@@ -74,6 +82,7 @@ impl Mounts {
                     line: n + 1,
                     kind: None,
                     space: Shared::default(),
+                    share: Mode::None,
                 });
                 continue;
             }
@@ -105,11 +114,12 @@ impl Mounts {
     pub fn to_text(&self) -> String {
         self.0
             .iter()
-            .map(|Mount { name, space }| {
-                let mut text = format!(
-                    "[{name}]\ntype = s3\nendpoint = {}\nbucket = {}\n",
-                    space.endpoint, space.bucket
-                );
+            .map(|Mount { name, space, share }| {
+                let mut text = format!("[{name}]\ntype = s3\n");
+                if *share != Mode::None {
+                    text += &format!("share = {}\n", share.name());
+                }
+                text += &format!("endpoint = {}\nbucket = {}\n", space.endpoint, space.bucket);
                 if !space.prefix.is_empty() {
                     text += &format!("prefix = {}\n", space.prefix);
                 }
@@ -131,6 +141,7 @@ impl Mounts {
         Mounts(vec![Mount {
             name: "shared".into(),
             space,
+            share: Mode::None,
         }])
     }
 
@@ -179,6 +190,7 @@ impl Mounts {
             line,
             kind,
             space,
+            share,
         } = section;
         let at = format!("line {line}: [{name}]");
         if let Err(problem) = valid_name(&name) {
@@ -202,7 +214,7 @@ impl Mounts {
         if !missing.is_empty() {
             problems.push(format!("{at}: no {}", missing.join(", ")));
         }
-        self.0.push(Mount { name, space });
+        self.0.push(Mount { name, space, share });
     }
 }
 
@@ -215,6 +227,11 @@ impl Section {
                 return Ok(());
             }
             "type" => return Err(format!("type {value}: only s3 is known")),
+            "share" => {
+                self.share = Mode::parse(value)
+                    .ok_or_else(|| format!("share {value}: none, ro, wo or rw"))?;
+                return Ok(());
+            }
             "endpoint" => &mut space.endpoint,
             "bucket" => &mut space.bucket,
             "prefix" => &mut space.prefix,
@@ -262,6 +279,7 @@ mod tests {
         Mount {
             name: name.into(),
             space: space(bucket, prefix),
+            share: Mode::None,
         }
     }
 
@@ -276,6 +294,7 @@ secret_key = s3cr3t
 
 [projects]
 type = s3
+share = ro
 endpoint = https://objs.example.org
 bucket = shared
 prefix = /projects/
@@ -287,7 +306,10 @@ secret_key = s3cr3t
     fn tables_read_back_what_they_write() {
         let want = Mounts(vec![
             mount("shared", "shared", ""),
-            mount("projects", "shared", "projects"),
+            Mount {
+                share: Mode::Read,
+                ..mount("projects", "shared", "projects")
+            },
         ]);
         assert_eq!(Mounts::parse(TWO), Ok(want.clone()));
         assert_eq!(Mounts::parse(&want.to_text()), Ok(want));
@@ -309,6 +331,10 @@ secret_key = s3cr3t
             (
                 &format!("[x]\n{complete}colour = red\n"),
                 vec!["line 7: unknown setting colour"],
+            ),
+            (
+                &format!("[x]\n{complete}share = all\n"),
+                vec!["line 7: share all: none, ro, wo or rw"],
             ),
             (
                 "[x]\ntype = webdav\nendpoint = e\nbucket = b\naccess_key = k\nsecret_key = s\n",

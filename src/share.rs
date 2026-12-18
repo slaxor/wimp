@@ -13,6 +13,13 @@
 //! it ([`Message::Edit`]), it applies them in the order they arrive and
 //! sends every window as it then is to all guests ([`Message::Window`]).
 //!
+//! It also lends its mounts, as far as their [`Mode`] lets it
+//! ([`Message::Offer`]). A guest asks for a directory
+//! ([`Message::Ask`]); the owner answers with what is in it and URLs it
+//! signed for a few minutes ([`Message::Grant`]): each file's contents,
+//! deleting it, putting new files there. The guest goes to the bucket
+//! with those, never with the owner's keys.
+//!
 //! ```
 //! use wimp::share::{Guest, Message, Owner};
 //!
@@ -248,6 +255,127 @@ pub enum Message {
         /// The window's snapshot after the change.
         snapshot: Vec<u8>,
     },
+    /// The host's mounts the guests may use, and how; all of them each
+    /// time, none once the host stops lending.
+    Offer {
+        /// Mount name and mode, e.g. `("shared", Mode::Read)`.
+        mounts: Vec<(String, Mode)>,
+    },
+    /// A guest asks what is in a directory of a lent mount, and for the
+    /// URLs to use it.
+    Ask {
+        /// The guest's number for the question, in the answer.
+        id: u32,
+        /// The directory, e.g. `/shared/noten`.
+        dir: String,
+    },
+    /// The host's answer to [`Message::Ask`].
+    Grant {
+        /// The question's number.
+        id: u32,
+        /// What the guest may have of the directory.
+        grant: Grant,
+    },
+}
+
+/// What guests may do in a mount the host lends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// Not lent.
+    #[default]
+    None,
+    /// List and read.
+    Read,
+    /// Put files in, see nothing: a drop box.
+    Write,
+    /// Everything: list, read, write, delete.
+    ReadWrite,
+}
+
+impl Mode {
+    /// The mode for `none`, `ro`, `wo` or `rw`.
+    pub fn parse(name: &str) -> Option<Mode> {
+        Mode::ALL.into_iter().find(|m| m.name() == name)
+    }
+
+    /// The mode's name in a mount table.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::None => "none",
+            Mode::Read => "ro",
+            Mode::Write => "wo",
+            Mode::ReadWrite => "rw",
+        }
+    }
+
+    /// Whether guests may list and read.
+    pub fn reads(self) -> bool {
+        matches!(self, Mode::Read | Mode::ReadWrite)
+    }
+
+    /// Whether guests may put files in.
+    pub fn writes(self) -> bool {
+        matches!(self, Mode::Write | Mode::ReadWrite)
+    }
+
+    /// Whether guests may delete.
+    pub fn deletes(self) -> bool {
+        self == Mode::ReadWrite
+    }
+
+    const ALL: [Mode; 4] = [Mode::None, Mode::Read, Mode::Write, Mode::ReadWrite];
+
+    fn from_byte(byte: u8) -> Option<Mode> {
+        Mode::ALL.get(usize::from(byte)).copied()
+    }
+
+    fn byte(self) -> u8 {
+        match self {
+            Mode::None => 0,
+            Mode::Read => 1,
+            Mode::Write => 2,
+            Mode::ReadWrite => 3,
+        }
+    }
+}
+
+/// A directory of a lent mount as the host lets a guest have it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Grant {
+    /// The directory asked for.
+    pub dir: String,
+    /// Why there is nothing, if so: not lent, not there.
+    pub problem: String,
+    /// What is in it, if the mode reads.
+    pub entries: Vec<Granted>,
+    /// How to put files in it, if the mode writes.
+    pub upload: Option<Upload>,
+}
+
+/// An entry of a [`Grant`], with what may be done to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Granted {
+    /// The entry's name in the directory.
+    pub name: String,
+    /// Whether it is a directory.
+    pub dir: bool,
+    /// A signed URL that GETs a file's contents; empty for none.
+    pub get: String,
+    /// A signed URL that DELETEs the file, or a directory's marker;
+    /// empty for none.
+    pub delete: String,
+}
+
+/// A signed POST form that puts files below a directory.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Upload {
+    /// Where the form goes: the bucket's URL.
+    pub url: String,
+    /// The bucket's keys start so below the directory, e.g.
+    /// `projects/noten/`.
+    pub key: String,
+    /// The form's fields besides `key` and `file`, in order.
+    pub fields: Vec<(String, String)>,
 }
 
 const HELLO: u8 = b'H';
@@ -255,6 +383,9 @@ const WELCOME: u8 = b'M';
 const WINDOW: u8 = b'W';
 const CLOSED: u8 = b'C';
 const EDIT: u8 = b'E';
+const OFFER: u8 = b'O';
+const ASK: u8 = b'A';
+const GRANT: u8 = b'G';
 
 impl Message {
     /// The message as bytes, before sealing.
@@ -297,6 +428,24 @@ impl Message {
                 out.extend(edit.to_be_bytes());
                 out.extend(snapshot);
             }
+            Message::Offer { mounts } => {
+                out.push(OFFER);
+                put_len(&mut out, mounts.len());
+                for (name, mode) in mounts {
+                    put_str(&mut out, name);
+                    out.push(mode.byte());
+                }
+            }
+            Message::Ask { id, dir } => {
+                out.push(ASK);
+                out.extend(id.to_be_bytes());
+                put_str(&mut out, dir);
+            }
+            Message::Grant { id, grant } => {
+                out.push(GRANT);
+                out.extend(id.to_be_bytes());
+                put_grant(&mut out, grant);
+            }
         }
         out
     }
@@ -330,6 +479,17 @@ impl Message {
                 edit: u32::from_be_bytes(r.take()?),
                 snapshot: r.rest(),
             },
+            OFFER => Message::Offer {
+                mounts: r.list(|r| Some((r.string()?, Mode::from_byte(r.byte()?)?)))?,
+            },
+            ASK => Message::Ask {
+                id: u32::from_be_bytes(r.take()?),
+                dir: r.string()?,
+            },
+            GRANT => Message::Grant {
+                id: u32::from_be_bytes(r.take()?),
+                grant: r.grant()?,
+            },
             _ => return None,
         };
         r.0.is_empty().then_some(message)
@@ -348,6 +508,81 @@ impl Reader<'_> {
 
     fn rest(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.0).to_vec()
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        Some(self.take::<1>()?[0])
+    }
+
+    fn string(&mut self) -> Option<String> {
+        let len = usize::try_from(u32::from_be_bytes(self.take()?)).ok()?;
+        let (text, tail) = self.0.split_at_checked(len)?;
+        self.0 = tail;
+        String::from_utf8(text.to_vec()).ok()
+    }
+
+    /// A count, then that many of what `item` reads.
+    fn list<T>(&mut self, item: impl Fn(&mut Self) -> Option<T>) -> Option<Vec<T>> {
+        let len = u32::from_be_bytes(self.take()?);
+        (0..len).map(|_| item(self)).collect()
+    }
+
+    fn grant(&mut self) -> Option<Grant> {
+        Some(Grant {
+            dir: self.string()?,
+            problem: self.string()?,
+            entries: self.list(|r| {
+                Some(Granted {
+                    name: r.string()?,
+                    dir: r.byte()? == 1,
+                    get: r.string()?,
+                    delete: r.string()?,
+                })
+            })?,
+            upload: match self.byte()? {
+                0 => None,
+                _ => Some(Upload {
+                    url: self.string()?,
+                    key: self.string()?,
+                    fields: self.list(|r| Some((r.string()?, r.string()?)))?,
+                }),
+            },
+        })
+    }
+}
+
+fn put_len(out: &mut Vec<u8>, len: usize) {
+    let len = u32::try_from(len).expect("fewer than 4 Gi items in a message");
+    out.extend(len.to_be_bytes());
+}
+
+fn put_str(out: &mut Vec<u8>, text: &str) {
+    put_len(out, text.len());
+    out.extend(text.as_bytes());
+}
+
+fn put_grant(out: &mut Vec<u8>, grant: &Grant) {
+    put_str(out, &grant.dir);
+    put_str(out, &grant.problem);
+    put_len(out, grant.entries.len());
+    for entry in &grant.entries {
+        put_str(out, &entry.name);
+        out.push(u8::from(entry.dir));
+        put_str(out, &entry.get);
+        put_str(out, &entry.delete);
+    }
+    match &grant.upload {
+        None => out.push(0),
+        Some(upload) => {
+            out.push(1);
+            put_str(out, &upload.url);
+            put_str(out, &upload.key);
+            put_len(out, upload.fields.len());
+            for (name, value) in &upload.fields {
+                put_str(out, name);
+                put_str(out, value);
+            }
+        }
     }
 }
 
@@ -392,6 +627,47 @@ mod tests {
                 edit: 1,
                 snapshot: b"*\nchanged".to_vec(),
             },
+            Message::Offer {
+                mounts: vec![("shared".into(), Mode::Read), ("drop".into(), Mode::Write)],
+            },
+            Message::Offer { mounts: Vec::new() },
+            Message::Ask {
+                id: 4,
+                dir: "/shared/n\u{f6}ten".into(),
+            },
+            Message::Grant {
+                id: 4,
+                grant: Grant {
+                    dir: "/shared/noten".into(),
+                    problem: String::new(),
+                    entries: vec![
+                        Granted {
+                            name: "ode,ly".into(),
+                            dir: false,
+                            get: "https://objs/shared/noten/ode%2Cly?X-Amz-Signature=1".into(),
+                            delete: String::new(),
+                        },
+                        Granted {
+                            name: "alt".into(),
+                            dir: true,
+                            ..Granted::default()
+                        },
+                    ],
+                    upload: Some(Upload {
+                        url: "https://objs/shared".into(),
+                        key: "noten/".into(),
+                        fields: vec![("policy".into(), "e30=".into())],
+                    }),
+                },
+            },
+            Message::Grant {
+                id: 5,
+                grant: Grant {
+                    dir: "/home".into(),
+                    problem: "not lent".into(),
+                    ..Grant::default()
+                },
+            },
         ];
         let key = owner().key;
         for want in cases {
@@ -420,13 +696,37 @@ mod tests {
     }
 
     #[test]
+    fn modes_read_back_their_names() {
+        let cases = [
+            ("none", Mode::None, false, false, false),
+            ("ro", Mode::Read, true, false, false),
+            ("wo", Mode::Write, false, true, false),
+            ("rw", Mode::ReadWrite, true, true, true),
+        ];
+        for (name, mode, reads, writes, deletes) in cases {
+            assert_eq!(Mode::parse(name), Some(mode), "{name}");
+            assert_eq!(mode.name(), name);
+            assert_eq!(Mode::from_byte(mode.byte()), Some(mode));
+            assert_eq!(
+                (mode.reads(), mode.writes(), mode.deletes()),
+                (reads, writes, deletes),
+                "{name}"
+            );
+        }
+        assert_eq!(Mode::parse("rx"), None);
+    }
+
+    #[test]
     fn damaged_messages_are_none() {
-        let cases: [&[u8]; 5] = [
+        let cases: [&[u8]; 8] = [
             b"",
             b"X",
             b"C\x00\x00",
             b"C\x00\x00\x00\x00\x00\x00\x00\x01!",
             b"W\x00",
+            b"O\x00\x00\x00\x01\x00\x00\x00\x01a\x09",
+            b"A\x00\x00\x00\x01\x00\x00\x00\x09short",
+            b"A\x00\x00\x00\x01\x00\x00\x00\x02\xff\xfe",
         ];
         for bytes in cases {
             assert_eq!(Message::decode(bytes), None, "{bytes:?}");

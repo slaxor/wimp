@@ -56,9 +56,9 @@ fn text(file: &str) -> Option<String> {
     String::from_utf8(local::read(Path::new(file)).ok()?).ok()
 }
 
-struct Response {
-    status: u16,
-    body: Vec<u8>,
+pub(super) struct Response {
+    pub status: u16,
+    pub body: Vec<u8>,
 }
 
 impl Shared {
@@ -240,7 +240,12 @@ impl Shared {
 
 /// Sends `request` to `url` with `headers` and waits. The answer comes as
 /// "x-user-defined" text, whose characters carry one byte each.
-fn send(url: &str, method: &str, body: &[u8], headers: &[(&str, String)]) -> io::Result<Response> {
+pub(super) fn send(
+    url: &str,
+    method: &str,
+    body: &[u8],
+    headers: &[(&str, String)],
+) -> io::Result<Response> {
     let xhr = XmlHttpRequest::new().map_err(js_error)?;
     xhr.open_with_async(method, url, false).map_err(js_error)?;
     xhr.override_mime_type("text/plain; charset=x-user-defined")

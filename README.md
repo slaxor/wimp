@@ -158,6 +158,18 @@ whose hash is the id. It goes behind the same host as the desktop page
 The CI pushes it as `<owner>/wimp-relay` to Gitea's registry on a
 version tag.
 
+The owner also lends mounts, each as its `share` line in the mount
+table says (see Mounts): `ro` to list and read, `wo` to put files in
+and see nothing, `rw` for everything, `none` (the default) for nothing.
+A guest sees them under their names, covering its own mounts of the
+same name while the session lasts. It asks the owner's page for each
+directory and gets its entries with URLs signed for five minutes, one
+per file and use, and a signed POST form for new files; the contents go
+between the guest and the bucket, the owner's keys stay in the owner's
+browser. Changed modes go out with the next change of a window; when
+the session ends, the guests' lent mounts go, and the URLs run out.
+Guests put files in at up to 256 MiB, in one request each.
+
 ### Mounts
 
 In the browser, `/home` is local storage, and every other top-level
@@ -177,6 +189,7 @@ secret_key = b892c0665f0ada8a4755dae98baa3b133590e11dae3bcc1f
 
 [projects]
 type = s3
+share = ro
 endpoint = https://objs.example.org
 bucket = shared
 prefix = projects

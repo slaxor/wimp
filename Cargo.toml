@@ -46,7 +46,7 @@ web-sys = { version = "0.3.107", features = [
   "HtmlCanvasElement", "NodeList", "CustomEvent", "CustomEventInit",
   "WebSocket", "MessageEvent", "BinaryType", "Location", "Crypto",
   "XmlHttpRequestUpload", "XmlHttpRequestEventTarget", "ProgressEvent",
-  "Clipboard", "ClipboardEvent", "KeyboardEvent", "CloseEvent"
+  "Clipboard", "ClipboardEvent", "KeyboardEvent", "CloseEvent", "FormData"
 ] }
 
 [[example]]

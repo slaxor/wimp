@@ -34,6 +34,7 @@ use winit::window::{Window, WindowAttributes};
 mod share;
 
 pub use share::{Link, connect, nonce, owner, role, share_status};
+pub use store::{borrow, borrowed, granted, lend, lent_mounts, take_asks};
 
 use super::Wake;
 use super::session::Place;
@@ -556,7 +557,7 @@ fn add_mounts_form(
 /// Puts `mount`'s settings in the fields, the secret's place saying it
 /// is kept; without a mount the fields keep what was typed.
 fn fill(fields: &[(&str, HtmlInputElement)], mount: Option<&Mount>) {
-    let Some(Mount { name, space }) = mount else {
+    let Some(Mount { name, space, .. }) = mount else {
         return;
     };
     let mut space = space.clone();
@@ -591,9 +592,9 @@ fn connected(fields: &[(&str, HtmlInputElement)]) -> String {
         Ok(mounts) => mounts,
         Err(problems) => return table_problems(&problems),
     };
-    let mut space = mounts
+    let (mut space, share) = mounts
         .get(&name)
-        .map(|m| m.space.clone())
+        .map(|m| (m.space.clone(), m.share))
         .unwrap_or_default();
     for (setting, _) in fields.iter().filter(|(s, _)| *s != "name") {
         let typed = value(fields, setting);
@@ -607,6 +608,7 @@ fn connected(fields: &[(&str, HtmlInputElement)]) -> String {
     mounts.set(Mount {
         name: name.clone(),
         space: space.clone(),
+        share,
     });
     if let Err(problems) = Mounts::parse(&mounts.to_text()) {
         return table_problems(&problems);

@@ -545,6 +545,7 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
     /// Keeps and shares the windows when that is due, connects again
     /// when that is.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.ask_lent();
         let now = Instant::now();
         if self.due.is_some_and(|due| due <= now) {
             self.due = None;

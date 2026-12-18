@@ -3,7 +3,10 @@
 //! servers take them: path-style URLs, the headers `host`,
 //! `x-amz-content-sha256` and `x-amz-date` signed, the body hashed, or
 //! for parts of a large upload, which never pass through here, not.
+//! Also URLs that carry their signature for a while, and POST forms
+//! whose policy is signed, for someone without the key.
 
+use base64::Engine;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 
@@ -51,12 +54,7 @@ impl Signer<'_> {
         let date = &request.time[..8];
         let scope = format!("{date}/{}/s3/aws4_request", self.region);
         let canonical = canonical_request(request, &body_hash);
-        let to_sign = format!(
-            "{ALGORITHM}\n{}\n{scope}\n{}",
-            request.time,
-            hex(&Sha256::digest(canonical.as_bytes()))
-        );
-        let signature = hex(&hmac(&self.signing_key(date), to_sign.as_bytes()));
+        let signature = self.signature(date, &scope, request.time, &canonical);
         let authorization = format!(
             "{ALGORITHM} Credential={}/{scope}, SignedHeaders={SIGNED_HEADERS}, Signature={signature}",
             self.access_key
@@ -66,6 +64,94 @@ impl Signer<'_> {
             ("x-amz-content-sha256", body_hash),
             ("x-amz-date", request.time.to_owned()),
         ]
+    }
+
+    /// The query that makes `request` a URL anyone can use for
+    /// `expires` seconds from `request.time`, without headers: the
+    /// request's own query and the signature's fields. The body is not
+    /// signed.
+    #[cfg_attr(
+        not(any(test, target_arch = "wasm32")),
+        expect(dead_code, reason = "only the browser lends")
+    )]
+    pub fn presigned(&self, request: &Request, expires: u32) -> Vec<(String, String)> {
+        let date = &request.time[..8];
+        let scope = format!("{date}/{}/s3/aws4_request", self.region);
+        let mut query: Vec<(String, String)> = request
+            .query
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect();
+        query.extend(
+            [
+                ("X-Amz-Algorithm", ALGORITHM.to_owned()),
+                ("X-Amz-Credential", format!("{}/{scope}", self.access_key)),
+                ("X-Amz-Date", request.time.to_owned()),
+                ("X-Amz-Expires", expires.to_string()),
+                ("X-Amz-SignedHeaders", "host".to_owned()),
+            ]
+            .map(|(name, value)| (name.to_owned(), value)),
+        );
+        let pairs: Vec<(&str, &str)> = query
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect();
+        let canonical = format!(
+            "{}\n{}\n{}\nhost:{}\n\nhost\n{UNSIGNED_PAYLOAD}",
+            request.method,
+            encoded_path(request.path),
+            encoded_query(&pairs),
+            request.host,
+        );
+        query.push((
+            "X-Amz-Signature".to_owned(),
+            self.signature(date, &scope, request.time, &canonical),
+        ));
+        query
+    }
+
+    /// The fields of a POST form that puts files into `bucket` under
+    /// keys starting with `prefix`, until `expiration` (ISO 8601), signed
+    /// at `time`: everything but `key` and `file`.
+    #[cfg_attr(
+        not(any(test, target_arch = "wasm32")),
+        expect(dead_code, reason = "only the browser lends")
+    )]
+    pub fn post_fields(
+        &self,
+        time: &str,
+        expiration: &str,
+        bucket: &str,
+        prefix: &str,
+    ) -> Vec<(String, String)> {
+        let date = &time[..8];
+        let credential = format!("{}/{date}/{}/s3/aws4_request", self.access_key, self.region);
+        let policy = format!(
+            "{{\"expiration\":{},\"conditions\":[{{\"bucket\":{}}},[\"starts-with\",\"$key\",{}],{{\"x-amz-algorithm\":\"{ALGORITHM}\"}},{{\"x-amz-credential\":{}}},{{\"x-amz-date\":\"{time}\"}}]}}",
+            json(expiration),
+            json(bucket),
+            json(prefix),
+            json(&credential),
+        );
+        let policy = base64::engine::general_purpose::STANDARD.encode(policy);
+        let signature = hex(&hmac(&self.signing_key(date), policy.as_bytes()));
+        [
+            ("policy", policy),
+            ("x-amz-algorithm", ALGORITHM.to_owned()),
+            ("x-amz-credential", credential),
+            ("x-amz-date", time.to_owned()),
+            ("x-amz-signature", signature),
+        ]
+        .map(|(name, value)| (name.to_owned(), value))
+        .to_vec()
+    }
+
+    fn signature(&self, date: &str, scope: &str, time: &str, canonical: &str) -> String {
+        let to_sign = format!(
+            "{ALGORITHM}\n{time}\n{scope}\n{}",
+            hex(&Sha256::digest(canonical.as_bytes()))
+        );
+        hex(&hmac(&self.signing_key(date), to_sign.as_bytes()))
     }
 
     fn signing_key(&self, date: &str) -> Vec<u8> {
@@ -112,6 +198,65 @@ fn encode(text: &str, keep_slash: bool) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+/// `secs` since 1970 as SigV4 wants the time: `YYYYMMDDTHHMMSSZ`.
+#[cfg_attr(
+    not(any(test, target_arch = "wasm32")),
+    expect(dead_code, reason = "only the browser lends")
+)]
+pub fn amz_time(secs: u64) -> String {
+    let (y, m, d, hh, mm, ss) = civil(secs);
+    format!("{y:04}{m:02}{d:02}T{hh:02}{mm:02}{ss:02}Z")
+}
+
+/// `secs` since 1970 as a POST policy wants it: ISO 8601 in UTC.
+#[cfg_attr(
+    not(any(test, target_arch = "wasm32")),
+    expect(dead_code, reason = "only the browser lends")
+)]
+pub fn iso_time(secs: u64) -> String {
+    let (y, m, d, hh, mm, ss) = civil(secs);
+    format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}.000Z")
+}
+
+/// Year, month, day, hours, minutes, seconds: Howard Hinnant's
+/// `civil_from_days`.
+#[cfg_attr(
+    not(any(test, target_arch = "wasm32")),
+    expect(dead_code, reason = "only the browser lends")
+)]
+fn civil(secs: u64) -> (u64, u64, u64, u64, u64, u64) {
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + u64::from(m <= 2);
+    (y, m, d, rest / 3_600, rest % 3_600 / 60, rest % 60)
+}
+
+/// `text` as a JSON string.
+#[cfg_attr(
+    not(any(test, target_arch = "wasm32")),
+    expect(dead_code, reason = "only the browser lends")
+)]
+fn json(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if u32::from(c) < 0x20 => out.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
@@ -227,6 +372,109 @@ mod tests {
             ),
             "{authorization}"
         );
+    }
+
+    #[test]
+    fn presigned_urls_match_the_aws_example() {
+        let signer = Signer {
+            access_key: "AKIAIOSFODNN7EXAMPLE",
+            secret_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+            region: "us-east-1",
+        };
+        let request = Request {
+            method: "GET",
+            host: "examplebucket.s3.amazonaws.com",
+            path: "/test.txt",
+            query: &[],
+            body: b"",
+            time: "20130524T000000Z",
+        };
+        let query = signer.presigned(&request, 86_400);
+        let names: Vec<&str> = query.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "X-Amz-Algorithm",
+                "X-Amz-Credential",
+                "X-Amz-Date",
+                "X-Amz-Expires",
+                "X-Amz-SignedHeaders",
+                "X-Amz-Signature"
+            ]
+        );
+        assert_eq!(
+            query.last().map(|(_, v)| v.as_str()),
+            Some("aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404")
+        );
+    }
+
+    #[test]
+    fn post_policies_are_signed() {
+        let signer = Signer {
+            access_key: "GK1",
+            secret_key: "s3cr3t",
+            region: "garage",
+        };
+        let fields = signer.post_fields(
+            "20261218T120000Z",
+            "2026-12-18T12:05:00.000Z",
+            "shared",
+            "projects/noten/",
+        );
+        let field = |name: &str| {
+            fields
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            field("policy"),
+            "eyJleHBpcmF0aW9uIjoiMjAyNi0xMi0xOFQxMjowNTowMC4wMDBaIiwiY29uZGl0aW9ucyI6W3siYnVja2V0Ijoic2hhcmVkIn0sWyJzdGFydHMtd2l0aCIsIiRrZXkiLCJwcm9qZWN0cy9ub3Rlbi8iXSx7IngtYW16LWFsZ29yaXRobSI6IkFXUzQtSE1BQy1TSEEyNTYifSx7IngtYW16LWNyZWRlbnRpYWwiOiJHSzEvMjAyNjEyMTgvZ2FyYWdlL3MzL2F3czRfcmVxdWVzdCJ9LHsieC1hbXotZGF0ZSI6IjIwMjYxMjE4VDEyMDAwMFoifV19"
+        );
+        assert_eq!(
+            field("x-amz-signature"),
+            "7c0d8b9727b2ad63449ea792b03de93919941e5c5072b6cbdd179fa6586db72e"
+        );
+        assert_eq!(
+            field("x-amz-credential"),
+            "GK1/20261218/garage/s3/aws4_request"
+        );
+    }
+
+    #[test]
+    fn times_come_out_in_utc() {
+        let cases = [
+            (0, "19700101T000000Z", "1970-01-01T00:00:00.000Z"),
+            (951_868_799, "20000229T235959Z", "2000-02-29T23:59:59.000Z"),
+            (
+                1_797_595_200,
+                "20261218T120000Z",
+                "2026-12-18T12:00:00.000Z",
+            ),
+            (
+                4_102_444_800,
+                "21000101T000000Z",
+                "2100-01-01T00:00:00.000Z",
+            ),
+        ];
+        for (secs, amz, iso) in cases {
+            assert_eq!(amz_time(secs), amz, "{secs}");
+            assert_eq!(iso_time(secs), iso, "{secs}");
+        }
+    }
+
+    #[test]
+    fn json_strings_are_escaped() {
+        let cases = [
+            ("a/b", r#""a/b""#),
+            ("say \"hi\"", r#""say \"hi\"""#),
+            ("c:\\", r#""c:\\""#),
+            ("\n", r#""\u000a""#),
+        ];
+        for (text, want) in cases {
+            assert_eq!(json(text), want, "{text}");
+        }
     }
 
     #[test]

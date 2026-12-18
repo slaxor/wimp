@@ -25,6 +25,32 @@ check_version() {
   [[ "$1" =~ ${semver} ]] || die "not a version: $1"
 }
 
+next_version() {
+  local latest major minor patch
+  latest=$(git tag | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+  [[ -n "${latest}" ]] || {
+    echo "No version tags found" >&2
+    return 1
+  }
+  IFS=. read -r major minor patch <<<"${latest#v}"
+  case "$1" in
+  major)
+    ((major += ${2:-1}))
+    minor=0
+    patch=0
+    ;;
+  minor)
+    ((minor += ${2:-1}))
+    patch=0
+    ;;
+  patch) ((patch += ${2:-1})) ;;
+  *)
+    echo "Invalid version component: $1" >&2; return 1
+    ;;
+  esac
+  printf '%d.%d.%d\n' "${major}" "${minor}" "${patch}"
+}
+
 # Rewrites the version of [package] or [workspace.package] in Cargo.toml.
 set_manifest_version() {
   local version="$1" updated
@@ -37,7 +63,7 @@ set_manifest_version() {
     { print }
     END { exit !found }
   ' Cargo.toml)" || die "no package version in Cargo.toml"
-  printf '%s\n' "${updated}" > Cargo.toml
+  printf '%s\n' "${updated}" >Cargo.toml
 }
 
 # Prints "name-version source" for every git dependency in Cargo.lock.
@@ -64,19 +90,25 @@ hashes() {
   local key source hash json='{}'
   while read -r key source; do
     hash="$(nar_hash "${source}")"
-    json="$(jq --arg key "${key}" --arg hash "${hash}" '. + {($key): $hash}' <<< "${json}")"
+    json="$(jq --arg key "${key}" --arg hash "${hash}" '. + {($key): $hash}' <<<"${json}")"
   done < <(git_sources)
   if [[ "${json}" == '{}' ]]; then
     rm -f "${hashes_file}"
     return
   fi
-  jq --sort-keys . <<< "${json}" > "${hashes_file}"
+  jq --sort-keys . <<<"${json}" >"${hashes_file}"
   echo "${hashes_file}: $(jq --compact-output . "${hashes_file}")"
 }
 
 bump() {
-  check_version "$1"
-  set_manifest_version "$1"
+  local version="$1"
+  case "${version}" in
+  major | minor | patch)
+    version=$(next_version "${version}")
+    ;;
+  esac
+  check_version "${version}"
+  set_manifest_version "${version}"
   cargo update --workspace
   hashes
 }
@@ -100,7 +132,13 @@ check_releasable() {
 }
 
 release() {
-  local version="$1" tag="v$1"
+  local version="$1" tag
+  case "${version}" in
+  major | minor | patch)
+    version=$(next_version "${version}")
+    ;;
+  esac
+  tag="v${version}"
   check_version "${version}"
   check_releasable "${tag}"
   bump "${version}"
@@ -117,10 +155,10 @@ release() {
 
 main() {
   case "${1:-}:$#" in
-    bump:2) bump "$2" ;;
-    hashes:1) hashes ;;
-    release:2) release "$2" ;;
-    *) usage ;;
+  bump:2) bump "$2" ;;
+  hashes:1) hashes ;;
+  release:2) release "$2" ;;
+  *) usage ;;
   esac
 }
 

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
+
 apps := "drawplus stich zap filer"
 
 test:
@@ -19,6 +20,7 @@ demo-web:
     python3 -m http.server --directory target/web
 
 # The desktop with the demo on its icon bar, on http://localhost:8080,
+
 # with a relay for shared sessions.
 desktop:
     scripts/web.sh --example demo
@@ -52,10 +54,9 @@ update-apps target=apps:
         )
     done
 
-# Sets the version in Cargo.toml and Cargo.lock.
-bump version:
+bump version='patch':
     scripts/version.sh bump {{ version }}
 
-# Bumps, commits, tags v<version>, pushes branch and tag.
-release version: lint test
+# Bumps, commits, tags, pushes branch and tag.
+release version='patch': lint test
     scripts/version.sh release {{ version }}

@@ -145,7 +145,10 @@ for everyone who has the old link.
 The owner's browser stays the authority and the only place the data
 lives: it takes in the guests' edits in the order they arrive (whole
 documents for now, the later edit wins) and sends every window as it
-then is to all guests. Guests keep nothing when the session ends. All
+then is to all guests. A window a guest opens or closes, the owner
+opens or closes, for everyone. Guests keep nothing when the session
+ends. With `wimp:debug` set to `share` in local storage, each
+application logs on the console what it sends and hears. All
 of it is sealed with AES-256-GCM under the key in the link's fragment,
 which browsers never send to a server.
 

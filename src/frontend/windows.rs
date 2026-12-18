@@ -435,8 +435,22 @@ impl<V: View> Windows<V> {
         }
     }
 
-    /// Opens a window for `view`, at `place` if given; its index.
+    /// Opens a window on `view`; on a guest's page in a session the host
+    /// opens it, for everyone, and it comes back as one of the host's.
     fn open(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        view: V,
+        place: Option<Place>,
+    ) -> Option<usize> {
+        if self.opened_at_host(&view) {
+            return None;
+        }
+        self.open_here(event_loop, view, place)
+    }
+
+    /// Opens a window for `view`, at `place` if given; its index.
+    fn open_here(
         &mut self,
         event_loop: &ActiveEventLoop,
         view: V,

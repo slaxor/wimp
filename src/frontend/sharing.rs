@@ -38,6 +38,10 @@ pub(super) enum Effect {
     },
     /// Guest: the host closed this window.
     Close { window: u64 },
+    /// Host: a guest opened a window showing `snapshot`; open it here.
+    Opened { snapshot: Vec<u8> },
+    /// Host: a guest closed this window; close it here.
+    Shut { window: u64 },
     /// Host: a guest asks for this directory; answer with
     /// [`Sharing::answer`].
     Lend { peer: u32, id: u32, dir: String },
@@ -187,6 +191,10 @@ impl Sharing {
                 vec![Effect::Take { window, snapshot }]
             }
             Message::Ask { id, dir } => vec![Effect::Lend { peer, id, dir }],
+            Message::Open { snapshot } => vec![Effect::Opened { snapshot }],
+            Message::Shut { window } if host.sent.contains_key(&window) => {
+                vec![Effect::Shut { window }]
+            }
             _ => Vec::new(),
         }
     }
@@ -276,6 +284,41 @@ impl Sharing {
         }
     }
 
+    /// What `wire`, sent or received here, says, in a line: for a log.
+    pub fn describe(&self, wire: &[u8]) -> String {
+        let (peer, sealed) = match self.side {
+            Side::Host(_) => match unframe(wire) {
+                Some((peer, sealed)) => (Some(peer), sealed),
+                None => return format!("{} bytes, no frame", wire.len()),
+            },
+            Side::Guest(_) => (None, wire),
+        };
+        let message = self.key.open(sealed).and_then(|m| Message::decode(&m));
+        let what = message.map_or_else(
+            || format!("{} bytes, not for this key", wire.len()),
+            |m| m.summary(),
+        );
+        match peer {
+            Some(0) => format!("all: {what}"),
+            Some(peer) => format!("guest {peer}: {what}"),
+            None => what,
+        }
+    }
+
+    /// Guest: whether the host hears it, once it welcomed this guest.
+    pub fn welcomed(&self) -> bool {
+        matches!(&self.side, Side::Guest(guest) if guest.me.is_some())
+    }
+
+    /// Guest: asks the host to open a window that shows `snapshot`, for
+    /// everyone; it comes back as the host's.
+    pub fn open(&mut self, snapshot: Vec<u8>) {
+        if self.welcomed() {
+            let sealed = self.seal(&Message::Open { snapshot });
+            self.outbox.push(sealed);
+        }
+    }
+
     /// Guest: asks the host for the directory `dir` of a lent mount.
     pub fn ask(&mut self, dir: String) {
         let Side::Guest(guest) = &mut self.side else {
@@ -287,10 +330,16 @@ impl Sharing {
         self.outbox.push(sealed);
     }
 
-    /// A guest closed one of the host's windows here.
+    /// A guest closed one of the host's windows here: the host closes
+    /// it too, and what it sends of the window meanwhile is ignored.
     pub fn dismissed(&mut self, window: u64) {
-        if let Side::Guest(guest) = &mut self.side {
-            guest.shown.entry(window).or_default().dismissed = true;
+        let Side::Guest(guest) = &mut self.side else {
+            return;
+        };
+        guest.shown.entry(window).or_default().dismissed = true;
+        if self.welcomed() {
+            let sealed = self.seal(&Message::Shut { window });
+            self.outbox.push(sealed);
         }
     }
 
@@ -571,7 +620,14 @@ mod tests {
                                 };
                                 self.host.answer(peer, id, grant);
                             }
-                            _ => panic!("a host takes and lends: {effect:?}"),
+                            Effect::Opened { snapshot } => {
+                                let next = self.host_windows.keys().max().map_or(1, |n| n + 1);
+                                self.host_windows.insert(next, snapshot);
+                            }
+                            Effect::Shut { window } => {
+                                self.host_windows.remove(&window);
+                            }
+                            _ => panic!("a host takes, opens, shuts and lends: {effect:?}"),
                         }
                     }
                 }
@@ -596,8 +652,11 @@ mod tests {
                             }
                             Effect::Offered(mounts) => self.offered = mounts,
                             Effect::Granted(grant) => self.granted.push(grant),
-                            Effect::Take { .. } | Effect::Lend { .. } => {
-                                panic!("a guest takes and lends nothing")
+                            Effect::Take { .. }
+                            | Effect::Lend { .. }
+                            | Effect::Opened { .. }
+                            | Effect::Shut { .. } => {
+                                panic!("a guest takes, opens, shuts and lends nothing")
                             }
                         }
                     }
@@ -737,14 +796,61 @@ mod tests {
     }
 
     #[test]
-    fn windows_closed_by_a_guest_stay_closed_there() {
+    fn windows_closed_by_a_guest_close_for_everyone() {
         let mut pair = Pair::new(&[(1, "a"), (2, "b")]);
         pair.guest_windows.borrow_mut().remove(&1);
         pair.guest.dismissed(1);
         pair.host_windows.insert(1, b"a, changed".to_vec());
         pair.host_tick();
         pair.deliver();
+        assert_eq!(
+            pair.guest_has(),
+            [(2, "b".into())],
+            "the change on the way stays out"
+        );
+        assert_eq!(
+            pair.host_windows.keys().collect::<Vec<_>>(),
+            [&2],
+            "the host closed it"
+        );
+        pair.host_tick();
+        pair.deliver();
         assert_eq!(pair.guest_has(), [(2, "b".into())]);
+    }
+
+    #[test]
+    fn windows_opened_by_a_guest_are_the_hosts() {
+        let mut pair = Pair::new(&[(1, "a")]);
+        pair.guest.open(b"c".to_vec());
+        pair.deliver();
+        assert_eq!(
+            pair.host_windows.get(&2).map(Vec::as_slice),
+            Some(&b"c"[..])
+        );
+        pair.host_tick();
+        pair.deliver();
+        assert_eq!(pair.guest_has(), [(1, "a".into()), (2, "c".into())]);
+    }
+
+    #[test]
+    fn the_log_says_what_goes_by() {
+        let mut pair = Pair::new(&[(1, "a")]);
+        pair.guest.dismissed(1);
+        pair.host.offer(vec![("shared".into(), Mode::Read)]);
+        let guest_sent = pair.guest.describe(&pair.guest.outbox[0]);
+        let host_sent = pair.host.describe(&pair.host.outbox[0]);
+        assert_eq!(guest_sent, "Shut 1");
+        assert_eq!(host_sent, "all: Offer [shared ro]");
+        assert_eq!(pair.host.describe(b"ab"), "2 bytes, no frame");
+        assert_eq!(pair.guest.describe(b"garbage"), "7 bytes, not for this key");
+    }
+
+    #[test]
+    fn guests_shut_only_windows_the_host_has() {
+        let mut pair = Pair::new(&[(1, "a")]);
+        pair.guest.dismissed(9);
+        pair.deliver();
+        assert_eq!(pair.host_windows.keys().collect::<Vec<_>>(), [&1]);
     }
 
     #[test]

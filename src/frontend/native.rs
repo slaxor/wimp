@@ -108,6 +108,17 @@ pub fn nonce() -> [u8; 12] {
     unreachable!("natively nothing is shared")
 }
 
+/// Whether the log should say more about `topic`: natively, when
+/// `WIMP_DEBUG` names it.
+pub fn debugging(topic: &str) -> bool {
+    std::env::var("WIMP_DEBUG").is_ok_and(|topics| topics.split(',').any(|t| t == topic))
+}
+
+/// A line for the log, on stderr.
+pub fn debug(message: &str) {
+    eprintln!("{message}");
+}
+
 /// Natively nothing else hosts.
 pub fn may_host(_app: &str, _id: &str) -> bool {
     true

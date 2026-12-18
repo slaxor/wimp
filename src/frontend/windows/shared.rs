@@ -148,6 +148,10 @@ impl<V: View> Windows<V> {
                 self.touch(event_loop);
             }
             Net::Data(data) => {
+                if platform::debugging("share") {
+                    let what = connection.sharing.describe(&data);
+                    platform::debug(&format!("{}: sharing: heard {what}", self.app));
+                }
                 let wins = &self.wins;
                 let effects = connection.sharing.received(&data, |window| {
                     let win = wins.iter().find(|w| w.remote == Some(window))?;
@@ -196,13 +200,14 @@ impl<V: View> Windows<V> {
         self.flush();
     }
 
-    /// Window `i` is closed here; on a guest's page the host's changes
-    /// no longer open it again.
+    /// Window `i` is closed here; on a guest's page the host closes it
+    /// too, and its changes on the way no longer open it again.
     pub(super) fn dismiss(&mut self, i: usize) {
         if let (Some(window), Some(connection)) =
             (self.wins[i].remote, self.shared.connection.as_mut())
         {
             connection.sharing.dismissed(window);
+            self.flush();
         }
     }
 
@@ -235,6 +240,18 @@ impl<V: View> Windows<V> {
                     self.close(event_loop, i);
                 }
             }
+            Effect::Opened { snapshot } => {
+                if let Some(view) = self.restore.as_mut().and_then(|restore| restore(&snapshot)) {
+                    self.open_here(event_loop, view, None);
+                    self.share();
+                }
+            }
+            Effect::Shut { window } => {
+                if let Some(i) = self.wins.iter().position(|w| w.number == window) {
+                    self.close(event_loop, i);
+                    self.share();
+                }
+            }
             Effect::Lend { peer, id, dir } => {
                 let grant = platform::lend(&dir);
                 if let Some(connection) = &mut self.shared.connection {
@@ -254,6 +271,23 @@ impl<V: View> Windows<V> {
         if self.shared.elsewhere && self.shared.connection.is_none() {
             self.connect();
         }
+    }
+
+    /// Guest in a session: `view`'s window goes to the host to open,
+    /// for everyone; whether it went.
+    pub(super) fn opened_at_host(&mut self, view: &V) -> bool {
+        let Some(connection) = self.shared.connection.as_mut().filter(|c| c.open) else {
+            return false;
+        };
+        if !connection.sharing.welcomed() {
+            return false;
+        }
+        let Some(snapshot) = view.snapshot() else {
+            return false;
+        };
+        connection.sharing.open(snapshot);
+        self.flush();
+        true
     }
 
     /// Guest: what the store asked the host for goes out.
@@ -306,7 +340,7 @@ impl<V: View> Windows<V> {
             h: spot.h,
             z: None,
         };
-        let i = self.open(event_loop, view, Some(place))?;
+        let i = self.open_here(event_loop, view, Some(place))?;
         self.wins[i].remote = Some(window);
         Some(i)
     }
@@ -328,7 +362,12 @@ impl<V: View> Windows<V> {
 
     fn flush(&mut self) {
         if let Some(connection) = &mut self.shared.connection {
-            for data in connection.sharing.outbox.drain(..) {
+            let outbox: Vec<Vec<u8>> = connection.sharing.outbox.drain(..).collect();
+            for data in outbox {
+                if platform::debugging("share") {
+                    let what = connection.sharing.describe(&data);
+                    platform::debug(&format!("{}: sharing: sent {what}", self.app));
+                }
                 connection.link.send(&data);
             }
         }

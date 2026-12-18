@@ -275,6 +275,19 @@ impl Clipboard for LocalClipboard {
     }
 }
 
+/// Whether the console should say more about `topic`: when the
+/// local storage item `wimp:debug` names it, e.g. `share`.
+pub fn debugging(topic: &str) -> bool {
+    local_storage()
+        .and_then(|s| s.get_item("wimp:debug").ok().flatten())
+        .is_some_and(|topics| topics.split(',').any(|t| t.trim() == topic))
+}
+
+/// A line for the console.
+pub fn debug(message: &str) {
+    web_sys::console::log_1(&message.into());
+}
+
 /// Puts `text` in the clipboard of the site's applications.
 fn keep_clipboard(text: &str) {
     let stored = local_storage().map(|s| s.set_item(CLIPBOARD, text));

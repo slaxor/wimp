@@ -255,6 +255,17 @@ pub enum Message {
         /// The window's snapshot after the change.
         snapshot: Vec<u8>,
     },
+    /// A guest opened a window: the host opens it, for everyone.
+    Open {
+        /// What the window shows.
+        snapshot: Vec<u8>,
+    },
+    /// A guest closed a window of the host's: the host closes it, for
+    /// everyone.
+    Shut {
+        /// The host's number for the window.
+        window: u64,
+    },
     /// The host's mounts the guests may use, and how; all of them each
     /// time, none once the host stops lending.
     Offer {
@@ -276,6 +287,55 @@ pub enum Message {
         /// What the guest may have of the directory.
         grant: Grant,
     },
+}
+
+impl Message {
+    /// What the message is, in a line, without its contents: for a log.
+    pub fn summary(&self) -> String {
+        match self {
+            Message::Hello => "Hello".into(),
+            Message::Welcome { guest } => format!("Welcome {guest}"),
+            Message::Window {
+                window,
+                by,
+                edit,
+                snapshot,
+                ..
+            } => format!(
+                "Window {window} (by {by}, edit {edit}, {} bytes)",
+                snapshot.len()
+            ),
+            Message::Closed { window } => format!("Closed {window}"),
+            Message::Edit {
+                window,
+                edit,
+                snapshot,
+            } => format!("Edit {window} #{edit} ({} bytes)", snapshot.len()),
+            Message::Open { snapshot } => format!("Open ({} bytes)", snapshot.len()),
+            Message::Shut { window } => format!("Shut {window}"),
+            Message::Offer { mounts } => {
+                let lent: Vec<String> = mounts
+                    .iter()
+                    .map(|(name, mode)| format!("{name} {}", mode.name()))
+                    .collect();
+                format!("Offer [{}]", lent.join(", "))
+            }
+            Message::Ask { id, dir } => format!("Ask {id} {dir}"),
+            Message::Grant { id, grant } if !grant.problem.is_empty() => {
+                format!("Grant {id} {}: {}", grant.dir, grant.problem)
+            }
+            Message::Grant { id, grant } => format!(
+                "Grant {id} {}: {} entries{}",
+                grant.dir,
+                grant.entries.len(),
+                if grant.upload.is_some() {
+                    ", upload"
+                } else {
+                    ""
+                }
+            ),
+        }
+    }
 }
 
 /// What guests may do in a mount the host lends.
@@ -386,6 +446,8 @@ const EDIT: u8 = b'E';
 const OFFER: u8 = b'O';
 const ASK: u8 = b'A';
 const GRANT: u8 = b'G';
+const OPEN: u8 = b'N';
+const SHUT: u8 = b'S';
 
 impl Message {
     /// The message as bytes, before sealing.
@@ -427,6 +489,14 @@ impl Message {
                 out.extend(window.to_be_bytes());
                 out.extend(edit.to_be_bytes());
                 out.extend(snapshot);
+            }
+            Message::Open { snapshot } => {
+                out.push(OPEN);
+                out.extend(snapshot);
+            }
+            Message::Shut { window } => {
+                out.push(SHUT);
+                out.extend(window.to_be_bytes());
             }
             Message::Offer { mounts } => {
                 out.push(OFFER);
@@ -478,6 +548,10 @@ impl Message {
                 window: u64::from_be_bytes(r.take()?),
                 edit: u32::from_be_bytes(r.take()?),
                 snapshot: r.rest(),
+            },
+            OPEN => Message::Open { snapshot: r.rest() },
+            SHUT => Message::Shut {
+                window: u64::from_be_bytes(r.take()?),
             },
             OFFER => Message::Offer {
                 mounts: r.list(|r| Some((r.string()?, Mode::from_byte(r.byte()?)?)))?,
@@ -627,6 +701,10 @@ mod tests {
                 edit: 1,
                 snapshot: b"*\nchanged".to_vec(),
             },
+            Message::Open {
+                snapshot: b"*\nnew".to_vec(),
+            },
+            Message::Shut { window: 3 },
             Message::Offer {
                 mounts: vec![("shared".into(), Mode::Read), ("drop".into(), Mode::Write)],
             },

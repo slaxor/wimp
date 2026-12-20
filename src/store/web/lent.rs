@@ -256,10 +256,7 @@ fn kept(dir: &Path) -> Option<(Grant, bool)> {
 /// Asks for `dir`, unless that is under way; the error that says so.
 fn asking(dir: &Path) -> io::Error {
     ask(dir);
-    io::Error::new(
-        io::ErrorKind::WouldBlock,
-        format!("{}: asking the host", dir.display()),
-    )
+    io::Error::new(io::ErrorKind::WouldBlock, "asking the host")
 }
 
 fn ask(dir: &Path) {

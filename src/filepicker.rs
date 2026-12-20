@@ -73,6 +73,7 @@ pub enum PickEvent {
 pub struct FilePicker {
     mode: PickMode,
     dir: PathBuf,
+    wanted: PathBuf,
     items: Vec<Item>,
     selected: Option<usize>,
     top: usize,
@@ -99,6 +100,7 @@ impl FilePicker {
         let mut p = FilePicker {
             mode,
             dir: PathBuf::new(),
+            wanted: PathBuf::new(),
             items: Vec::new(),
             selected: None,
             top: 0,
@@ -151,7 +153,16 @@ impl FilePicker {
         &self.dir
     }
 
+    /// Files in `dir` arrived, from a host or a mount: the directory
+    /// that could not be listed yet lists now.
+    pub fn files_arrived(&mut self, dir: &Path) {
+        if dir == self.wanted && self.wanted != self.dir {
+            self.enter(&self.wanted.clone());
+        }
+    }
+
     fn enter(&mut self, dir: &Path) {
+        self.wanted = dir.to_path_buf();
         match list(dir) {
             Ok(items) => {
                 self.dir = dir.to_path_buf();
@@ -510,6 +521,24 @@ mod tests {
         let t = Tree::new("list");
         let p = FilePicker::open(Some(&t.0.join("b.txt")));
         assert_eq!(names(&p), ["^", "sub", "A.txt", "b.txt"]);
+    }
+
+    #[test]
+    fn a_directory_that_was_not_there_lists_once_its_files_arrive() {
+        let t = Tree::new("arrive");
+        let later = t.0.join("later");
+        let mut p = FilePicker::new(PickMode::Save, &later, "x");
+        assert!(p.note.is_some());
+        fs::create_dir(&later).expect("temp dir");
+        fs::write(later.join("c.txt"), "c").expect("temp file");
+        p.files_arrived(&t.0.join("sub"));
+        assert!(p.note.is_some(), "other directories change nothing");
+        p.files_arrived(&later);
+        assert_eq!(
+            (p.dir(), names(&p), p.note.as_deref()),
+            (later.as_path(), vec!["^", "c.txt"], None)
+        );
+        assert_eq!(p.name(), "x", "the name typed stays");
     }
 
     #[test]

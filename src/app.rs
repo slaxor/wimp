@@ -181,10 +181,14 @@ pub trait View: Sized {
         Action::None
     }
 
-    /// Uploaded files arrived in `dir`, in the browser: from the page's
+    /// Files arrived in `dir`, in the browser: uploaded from the page's
     /// upload field or a drop on the page (into the home directory), or
-    /// [`crate::frontend::upload`]. Nothing happens unless the view
-    /// shows directories.
+    /// [`crate::frontend::upload`], or lent by the host of a shared
+    /// session. Nothing happens unless the view shows directories; a
+    /// view with an open [`FilePicker`](crate::filepicker::FilePicker)
+    /// passes it on to
+    /// [`FilePicker::files_arrived`](crate::filepicker::FilePicker::files_arrived),
+    /// or the picker keeps showing "asking the host".
     fn files_arrived(&mut self, _dir: &Path) -> Action<Self> {
         Action::None
     }

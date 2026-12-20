@@ -170,8 +170,11 @@ fn put(path: &Path, suffix: &str, bytes: &[u8]) -> io::Result<()> {
     let xhr = XmlHttpRequest::new().map_err(js_error)?;
     xhr.open_with_async("POST", &upload.url, false)
         .map_err(js_error)?;
-    xhr.send_with_opt_form_data(Some(&form))
-        .map_err(|_| io::Error::other("no answer from the bucket's server"))?;
+    xhr.send_with_opt_form_data(Some(&form)).map_err(|_| {
+        io::Error::other(
+            "no answer from the bucket's server: unreachable, or its CORS rules leave out POST",
+        )
+    })?;
     let status = xhr.status().map_err(js_error)?;
     forget(dir);
     match status {

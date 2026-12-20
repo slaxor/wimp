@@ -738,7 +738,11 @@ fn connected(fields: &[(&str, HtmlInputElement)]) -> String {
         return table_problems(&problems);
     }
     let dir = Path::new("/").join(&name);
-    match store::set_mounts(&mounts).and_then(|()| store::list(&dir)) {
+    let set = store::set_mounts(&mounts);
+    if set.is_ok() {
+        mounts_changed();
+    }
+    match set.and_then(|()| store::list(&dir)) {
         Ok(entries) => format!(
             "{} is {} on {}: {} entries",
             dir.display(),
@@ -760,7 +764,10 @@ fn forgotten(name: &str) -> String {
         return format!("No mount {name}");
     }
     match store::set_mounts(&mounts) {
-        Ok(()) => format!("/{name} taken away; its files stay on the server"),
+        Ok(()) => {
+            mounts_changed();
+            format!("/{name} taken away; its files stay on the server")
+        }
         Err(e) => format!("Mount table: {e}"),
     }
 }
@@ -778,11 +785,17 @@ fn imported(text: Option<&str>, fields: &[(&str, HtmlInputElement)]) -> String {
     if let Err(e) = store::set_mounts(&mounts) {
         return format!("Mount table: {e}");
     }
+    mounts_changed();
     fill(fields, mounts.0.first());
     match mounts.names().collect::<Vec<_>>() {
         names if names.is_empty() => "No mounts".to_owned(),
         names => format!("Mounted: /{}", names.join(", /")),
     }
+}
+
+/// The windows on the top look again: a mount came or went.
+fn mounts_changed() {
+    share::wake(Wake::Arrived(PathBuf::from("/"), Vec::new()));
 }
 
 fn table_problems(problems: &[String]) -> String {

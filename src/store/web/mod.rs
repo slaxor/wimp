@@ -9,7 +9,7 @@ pub(crate) mod shared;
 pub(crate) mod transfer;
 
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, Url};
@@ -171,11 +171,7 @@ pub fn lent_mounts() -> Vec<(String, Mode)> {
 /// What a guest may have of `dir`, as the host's mount table says.
 pub fn lend(dir: &str) -> Grant {
     let path = Path::new(dir);
-    let plain = path.is_absolute()
-        && path
-            .components()
-            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
-    if !plain {
+    if !lending::plain(path) {
         return lending::refused(dir, "not a directory of a lent mount");
     }
     let Ok(mounts) = shared::mounts() else {

@@ -42,7 +42,7 @@ pub fn wake_with(proxy: EventLoopProxy<Wake>) -> Result<(), JsValue> {
     })
 }
 
-fn wake(wake: Wake) {
+pub(super) fn wake(wake: Wake) {
     let sent = PROXY.with(|p| p.borrow().as_ref().map(|proxy| proxy.send_event(wake)));
     if !matches!(sent, Some(Ok(()))) {
         report("sharing: the application has stopped");

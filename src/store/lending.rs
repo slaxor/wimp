@@ -56,6 +56,20 @@ pub fn grant(
     }
 }
 
+/// Whether `path` is one a guest may ask for: from the top, and nothing
+/// but names, no `.` or `..`. By its parts only, as `Path::is_absolute`
+/// says no to every path in the browser (wasm32-unknown-unknown is
+/// neither Unix nor WASI to the standard library).
+#[cfg_attr(
+    not(any(test, target_arch = "wasm32")),
+    expect(dead_code, reason = "the browser's store lends")
+)]
+pub fn plain(path: &std::path::Path) -> bool {
+    let mut parts = path.components();
+    parts.next() == Some(std::path::Component::RootDir)
+        && parts.all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
 /// A grant of nothing, and why.
 #[cfg_attr(
     not(target_arch = "wasm32"),
@@ -280,6 +294,22 @@ mod tests {
         let form = grant.upload.expect("rw uploads");
         let everything = format!("{url}{form:?}");
         assert!(!everything.contains("s3cr3t"), "{everything}");
+    }
+
+    #[test]
+    fn guests_ask_only_for_plain_paths() {
+        let cases = [
+            ("/shared", true),
+            ("/shared/noten/alt", true),
+            ("/", true),
+            ("shared", false),
+            ("/shared/../home", false),
+            ("/shared/./noten", true),
+            ("", false),
+        ];
+        for (path, want) in cases {
+            assert_eq!(plain(std::path::Path::new(path)), want, "{path}");
+        }
     }
 
     #[test]

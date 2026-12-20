@@ -43,7 +43,6 @@ fix:
 # when wimp got changed the apps need to know, so we tell them.
 update-apps target=apps:
     #!/usr/bin/env bash
-    set -euo pipefail
     for r in {{ target }}; do
         (
             cd "../${r}"

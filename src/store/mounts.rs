@@ -25,6 +25,7 @@
 //! secret_key = b892c0665f0ada8a4755dae98baa3b133590e11dae3bcc1f
 //! ```
 //!
+//! A `#` at the start of a line or after a space starts a comment.
 //! `/home` is always local storage and cannot be a mount. `share` says
 //! what guests of a shared session may do in a mount: `none` (the
 //! default), `ro`, `wo` or `rw` (see [`Mode`]).
@@ -69,8 +70,8 @@ impl Mounts {
         let mut problems = Vec::new();
         let mut section: Option<Section> = None;
         for (n, raw) in text.lines().enumerate() {
-            let line = raw.trim();
-            if line.is_empty() || line.starts_with('#') {
+            let line = without_comment(raw).trim();
+            if line.is_empty() {
                 continue;
             }
             if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
@@ -249,6 +250,18 @@ impl Section {
     }
 }
 
+/// `line` up to its comment: a `#` at the start or after a space or tab.
+fn without_comment(line: &str) -> &str {
+    let mut before = ' ';
+    for (at, c) in line.char_indices() {
+        if c == '#' && before.is_whitespace() {
+            return &line[..at];
+        }
+        before = c;
+    }
+    line
+}
+
 /// Whether `name` can be a top-level directory of its own.
 pub(crate) fn valid_name(name: &str) -> Result<(), &'static str> {
     match name {
@@ -318,7 +331,6 @@ secret_key = s3cr3t
 
     #[test]
     fn problems_name_their_line() {
-        let complete = "type = s3\nendpoint = e\nbucket = b\naccess_key = k\nsecret_key = s\n";
         let cases = [
             ("bucket = b\n", vec!["line 1: a setting before any [mount]"]),
             (
@@ -329,11 +341,11 @@ secret_key = s3cr3t
                 ],
             ),
             (
-                &format!("[x]\n{complete}colour = red\n"),
+                &format!("[x]\n{COMPLETE}colour = red\n"),
                 vec!["line 7: unknown setting colour"],
             ),
             (
-                &format!("[x]\n{complete}share = all\n"),
+                &format!("[x]\n{COMPLETE}share = all\n"),
                 vec!["line 7: share all: none, ro, wo or rw"],
             ),
             (
@@ -344,15 +356,15 @@ secret_key = s3cr3t
                 ],
             ),
             (
-                &format!("[home]\n{complete}"),
+                &format!("[home]\n{COMPLETE}"),
                 vec!["line 1: [home]: home stays local storage"],
             ),
             (
-                &format!("[a/b]\n{complete}"),
+                &format!("[a/b]\n{COMPLETE}"),
                 vec!["line 1: [a/b]: a name without /"],
             ),
             (
-                &format!("[x]\n{complete}[x]\n{complete}"),
+                &format!("[x]\n{COMPLETE}[x]\n{COMPLETE}"),
                 vec!["line 7: [x]: a second mount of that name"],
             ),
         ];
@@ -364,6 +376,30 @@ secret_key = s3cr3t
             );
         }
     }
+
+    #[test]
+    fn comments_end_lines_where_a_hash_follows_a_space() {
+        let cases = [
+            ("share = rw", "share = rw"),
+            ("share = rw  # ro, wo, rw", "share = rw  "),
+            ("share = rw\t# tab", "share = rw\t"),
+            ("# all of it", ""),
+            ("  # indented", "  "),
+            (
+                "endpoint = https://objs.example.org/#frag",
+                "endpoint = https://objs.example.org/#frag",
+            ),
+            ("secret_key = ab#cd", "secret_key = ab#cd"),
+        ];
+        for (line, want) in cases {
+            assert_eq!(without_comment(line), want, "{line}");
+        }
+        let text = format!("[x]  # mine\nshare = rw  # none, ro, wo, rw\n{COMPLETE}");
+        let mounts = Mounts::parse(&text).expect("comments are no settings");
+        assert_eq!(mounts.get("x").map(|m| m.share), Some(Mode::ReadWrite));
+    }
+
+    const COMPLETE: &str = "type = s3\nendpoint = e\nbucket = b\naccess_key = k\nsecret_key = s\n";
 
     #[test]
     fn paths_find_their_mount_and_key() {

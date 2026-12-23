@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Takes back what postinst did.
+set -e
+
+profile=/etc/apparmor.d/wimp-agent
+
+if [ "$1" = remove ] && [ -e "${profile}" ]; then
+  if [ -d /sys/kernel/security/apparmor ] && [ -x /sbin/apparmor_parser ]; then
+    /sbin/apparmor_parser --remove "${profile}"
+  fi
+  rm "${profile}"
+fi

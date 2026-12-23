@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=wimp-agent
+Comment=Runs programs for pages in the browser, after asking you
+Exec=wimp-agent
+NoDisplay=true
+Terminal=false

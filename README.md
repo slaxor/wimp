@@ -245,56 +245,51 @@ Some applications need a program: stich LilyPond, nined nmap.
 `program::Program` runs one in the background, with files to work on and
 files to bring back, and wakes the views when there is news
 (`View::woken`). Natively it starts the program. A page cannot; it asks
-`wimp-agent`, which you run on your own computer:
+`wimp-agent`, which the user installs on their own computer:
 
     page in your browser  <- 127.0.0.1 ->  wimp-agent  ->  lilypond, nmap, ...
 
 Neither code nor data leaves the computer: the agent listens on the
-loopback interface only, opens no connections and keeps nothing. The page
-comes from its server, as ever, and what it may do is up to you, in
-`~/.config/wimp/agent`:
+loopback interface only and opens no connections. It runs programs it has
+rules for, and asks in a window before a page runs one for the first
+time. There is nothing to configure and no key to copy: on Allow the page
+gets a key of its own, for that program. Guests of a shared session run
+nothing, on their computer or yours. [agent/README.md](./agent/README.md)
+has what the user should know, the rules and the files.
+
+An application that needs another program brings a rule for it, in its
+package as `/usr/share/wimp/agent.d/<application>`:
 
 ```ini
-pages = https://riscos.example.org
-
-[lilypond]
+[objdump]
+why = to disassemble a program
 run = sandboxed
-
-[print]
-run = direct
-command = lp -o print-scaling=none
-call = {file}
 ```
 
-- `pages`: the origins that may ask. Applications on one origin, as on
-  the desktop page, share this and the key.
-- `run = sandboxed`: any arguments, but in bubblewrap: the program sees
-  the system's programs and fonts and the files that came with the
-  request; no home directory, no network. For everything that works on
-  files, and a must for what runs code in them, as LilyPond does.
-- `run = direct`: as if you had typed it, so only with arguments that fit
-  a `call` line. `{file}` is a file that came along, `{targets}` one or
-  more addresses, networks or host names, `[word]` may be missing.
-- `command`: what to run, if it is not the section's name.
-
-`wimp-agent --key` shows the key; paste it into the form "Programs"
-above the windows and press Connect. The browser then asks whether the
-page may reach programs on this computer. Page and agent prove to each
-other that they have the key without sending it, and guests of a shared session
-run nothing, on their computer or yours.
-
-With Home Manager, `wimp` being this flake:
+`scripts/agent-packages.sh` builds .deb, .rpm and Arch packages; CI puts
+them on the desktop page under `/wimp-agent/`, where the page's Programs
+panel links to. With Home Manager, `wimp` being this flake, and
+LilyPond and nmap from your profile:
 
 ```nix
+home.packages = [ wimp.packages.x86_64-linux.wimp-agent ];
 systemd.user.services.wimp-agent = {
-  Unit.Description = "Programs for wimp applications in the browser";
-  Install.WantedBy = [ "default.target" ];
+  Unit = {
+    Description = "Programs for pages in the browser";
+    PartOf = [ "graphical-session.target" ];
+    After = [ "graphical-session.target" ];
+  };
+  Install.WantedBy = [ "graphical-session.target" ];
   Service = {
     ExecStart = lib.getExe wimp.packages.x86_64-linux.wimp-agent;
     Environment = "PATH=/run/wrappers/bin:/etc/profiles/per-user/%u/bin:%h/.nix-profile/bin:/run/current-system/sw/bin";
   };
 };
 ```
+
+It opens a window, so it needs the session's `WAYLAND_DISPLAY` or
+`DISPLAY`: sway passes them on with Home Manager's
+`wayland.windowManager.sway.systemd.enable`.
 
 ## Crash reports
 

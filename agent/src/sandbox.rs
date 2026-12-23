@@ -47,7 +47,7 @@ pub fn around(command: &[String]) -> Result<Vec<String>, String> {
 
 /// Where `program` really is: what leads there, a user's profile say, is
 /// not in the sandbox.
-fn find(program: &str) -> Option<PathBuf> {
+pub fn find(program: &str) -> Option<PathBuf> {
     if program.contains('/') {
         return std::fs::canonicalize(program).ok();
     }

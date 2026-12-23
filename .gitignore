@@ -3,3 +3,6 @@ result
 result-*
 .envrc
 .direnv
+/desktop/wimp-agent/wimp-agent-*
+/dist
+/staged

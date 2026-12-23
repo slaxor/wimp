@@ -1,0 +1,12 @@
+# Ubuntu since 24.04 lets a program make user namespaces only if a
+# profile says so. The sandbox around LilyPond is one. This allows
+# wimp-agent that and restricts nothing else; other programs stay as
+# they are.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile wimp-agent /usr/bin/wimp-agent flags=(unconfined) {
+  userns,
+
+  include if exists <local/wimp-agent>
+}

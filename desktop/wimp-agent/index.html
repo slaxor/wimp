@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>wimp-agent</title>
+  <link rel="stylesheet" href="agent.css">
+</head>
+<body>
+  <main>
+    <h1>wimp-agent</h1>
+    <p>Runs programs on your own computer for the applications here:
+      LilyPond to engrave a score, nmap to look around your network, your
+      printer. Everything else works without it.</p>
+
+    <h2>Install</h2>
+    <ol>
+      <li>Download the package for your Linux and open it:
+        <ul>
+          <li>Debian, Ubuntu, Mint: <a href="wimp-agent-amd64.deb">PC</a>,
+            <a href="wimp-agent-arm64.deb">ARM</a></li>
+          <li>Fedora: <a href="wimp-agent-amd64.rpm">PC</a>,
+            <a href="wimp-agent-arm64.rpm">ARM</a></li>
+          <li>Arch: <a href="wimp-agent-amd64.pkg.tar.zst">PC</a>,
+            <a href="wimp-agent-arm64.pkg.tar.zst">ARM</a></li>
+        </ul>
+        There is none for Windows and macOS yet: they lack the sandbox
+        LilyPond needs.</li>
+      <li>Open <b>wimp-agent</b> from your computer's menu, this once. From
+        then on it starts when you log in.</li>
+      <li>Print a score, or scan your network. Your browser asks whether this
+        page may reach your computer, and wimp-agent whether it may run the
+        program: LilyPond, say, then your printer. Each is asked once.</li>
+    </ol>
+
+    <h2>Why it is needed</h2>
+    <p>Pages in a browser cannot start programs, and that is good. The usual
+      way out is a server that runs them and sees your data. Here they run on
+      your computer, and what goes in and comes out stays between this page
+      and you.</p>
+
+    <h2>What it does</h2>
+    <ul>
+      <li>It listens on 127.0.0.1, which only your own computer reaches, and
+        opens no connections.</li>
+      <li>It runs a program only if it has a rule for it and you allowed this
+        page to use it.</li>
+      <li>LilyPond sees the score and nothing else of yours, and has no
+        network. nmap and the printer run only in the ways the rules
+        list.</li>
+      <li>The package brings bubblewrap, which shuts LilyPond in, and
+        recommends LilyPond, nmap and the print command.</li>
+      <li><b>wimp-agent</b> in your computer's menu shows what you allowed and
+        takes it back. Removing the package stops it for good.</li>
+    </ul>
+    <p>What a program returns goes to the page you allowed, so allow only
+      pages you trust.</p>
+  </main>
+</body>
+</html>

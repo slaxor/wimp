@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Lets wimp-agent make its sandbox where AppArmor restricts that (see
+# /usr/share/wimp-agent/apparmor); older AppArmor cannot, and need not.
+set -e
+
+profile=/etc/apparmor.d/wimp-agent
+
+if [ "$1" = configure ] && [ -e /etc/apparmor.d/abi/4.0 ]; then
+  cp /usr/share/wimp-agent/apparmor "${profile}"
+  if [ -d /sys/kernel/security/apparmor ] && [ -x /sbin/apparmor_parser ]; then
+    /sbin/apparmor_parser --replace "${profile}"
+  fi
+fi

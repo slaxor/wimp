@@ -1,0 +1,34 @@
+# The programs wimp-agent runs for pages in the browser, and what each
+# may do. Files written the same way add to these and replace those with
+# the same name; run = never takes one away:
+#   /usr/share/wimp/agent.d/<application>   from an application's package
+#   ~/.config/wimp/agent                    your own
+
+[lilypond]
+title = LilyPond
+why = to engrave a score
+run = sandboxed
+
+[print]
+title = your printer
+why = to print a page
+does = it prints the file this page sends it, on your default printer.
+run = direct
+command = lp -o print-scaling=none
+call = {file}
+
+# None of these scans tells anyone outside the network what it finds.
+[nmap]
+title = nmap
+why = to find the devices on your network
+does = it contacts the addresses this page names and lists what answers: names, open ports, versions of services.
+run = direct
+call = -oX - --stats-every 1s -sn [-6] {targets}
+call = -oX - --stats-every 1s -sn --traceroute [-6] {targets}
+call = -oX - --stats-every 1s -T4 -sV [-6] {targets}
+call = -oX - --stats-every 1s -T4 -F [-6] {targets}
+call = -oX - --stats-every 1s -T4 -p- [-6] {targets}
+call = -oX - --stats-every 1s -T4 -A [-6] {targets}
+call = -oX - --stats-every 1s -T4 -sU --top-ports 50 [-6] {targets}
+call = -oX - --stats-every 1s -sU -p 161 --script "snmp-info,snmp-sysdescr,snmp-interfaces" [-6] {targets}
+call = -oX - --stats-every 1s -T4 -sV --script "vuln and not external" [-6] {targets}

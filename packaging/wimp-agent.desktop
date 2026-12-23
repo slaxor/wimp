@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=wimp-agent
+GenericName=Programs for pages in the browser
+Comment=Shows which pages may run programs on this computer, and takes it back
+Exec=wimp-agent --show
+Icon=wimp-agent
+Terminal=false
+Categories=Utility;Settings;
+Keywords=permissions;browser;lilypond;nmap;

@@ -3,14 +3,14 @@ name = "wimp-agent"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
-description = "Runs programs on the user's computer for wimp applications in the browser, and only those the user lists"
+description = "Runs programs on the user's computer for wimp applications in the browser, and only those the user allows"
 
 [dependencies]
 axum = { version = "0.8.9", features = ["ws"] }
 getrandom = "0.4.4"
 shlex = "2.0.1"
-tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
-wimp = { version = "0.2.0", path = ".." }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "process", "sync", "time"] }
+wimp = { version = "0.2.0", path = "..", features = ["winit"] }
 
 [dev-dependencies]
 futures-util = "0.3.34"

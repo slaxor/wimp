@@ -2,9 +2,10 @@
 //! Programs on the user's computer, run in the background: LilyPond for
 //! a score, nmap for a network map. Natively they are started directly.
 //! A page in the browser cannot do that; it asks `wimp-agent` (in
-//! `agent/`), which the user runs on the same computer and which runs
-//! only what its configuration allows. Page and agent talk over the
-//! loopback interface: neither code nor data leaves the computer.
+//! `agent/`), which the user installs on the same computer. The agent runs
+//! only programs it has rules for, and asks the user before a page runs
+//! one for the first time. Page and agent talk over the loopback
+//! interface: neither code nor data leaves the computer.
 //!
 //! ```
 //! # #[cfg(unix)] {
@@ -38,10 +39,10 @@ mod protocol;
 
 use std::io;
 
-pub use protocol::{AgentKey, NONCE_LEN, Request, Welcome, answer, proven};
+pub use protocol::{AgentKey, Hello, NONCE_LEN, Request, welcome};
 
 #[cfg(target_arch = "wasm32")]
-pub use backend::{forget_agent, is_guest, meet_agent};
+pub use backend::{forget_agent, is_guest};
 
 /// Where `wimp-agent` listens: on this computer only. The page's Content
 /// Security Policy (`image/nginx.conf.template`) names it too.
@@ -86,7 +87,7 @@ pub struct Running(backend::Running);
 
 impl Program {
     /// The program `name`: natively what the shell would run, in the
-    /// browser the one of that name in the agent's configuration.
+    /// browser the one of that name in the agent's rules.
     pub fn new(name: &str) -> Program {
         Program {
             name: name.into(),

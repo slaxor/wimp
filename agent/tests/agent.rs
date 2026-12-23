@@ -4,7 +4,8 @@
 #![cfg(unix)]
 
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -12,16 +13,14 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
-use wimp::program::{AgentKey, Event, File, NONCE_LEN, Program, Request, Welcome, answer};
-use wimp_agent::{config::Config, router};
+use wimp::program::{AgentKey, Event, File, Hello, NONCE_LEN, Program, Request, welcome};
+use wimp_agent::{Agent, allowed::Allowed, config::Config, router};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 const PAGE: &str = "https://riscos.example.org";
 const NONCE: [u8; NONCE_LEN] = [9; NONCE_LEN];
 const CONFIG: &str = r#"
-pages = https://riscos.example.org
-
 [shell]
 run = sandboxed
 command = sh -c
@@ -41,18 +40,47 @@ fn key() -> AgentKey {
     AgentKey::new([7; 32])
 }
 
-async fn agent() -> SocketAddr {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("a free port");
-    let addr = listener.local_addr().expect("an address");
-    let config = Config::parse(CONFIG).expect("a valid configuration");
-    tokio::spawn(async move {
-        axum::serve(listener, router(config, key()))
+/// What the user answers when asked.
+const YES: &str = "exit 0";
+const NO: &str = "exit 3";
+
+/// An agent whose user has a shell script answer.
+struct Desk {
+    addr: SocketAddr,
+    file: PathBuf,
+}
+
+impl Desk {
+    async fn answering(script: &str) -> Desk {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("wimp-agent-{}-{n}", std::process::id());
+        let file = std::env::temp_dir().join(name);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("the agent runs");
-    });
-    addr
+            .expect("a free port");
+        let addr = listener.local_addr().expect("an address");
+        let agent = Agent {
+            rules: Box::new(|| Config::parse(CONFIG).map_err(|p| p.join("\n"))),
+            key: key(),
+            allowed: Allowed::at(file.clone()),
+            ask: ["sh", "-c", script, "ask"].map(Into::into).into(),
+        };
+        tokio::spawn(async move {
+            axum::serve(listener, router(agent)).await.expect("it runs");
+        });
+        Desk { addr, file }
+    }
+
+    fn allowed(&self) -> Allowed {
+        Allowed::at(self.file.clone())
+    }
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        self.allowed().clear().expect("cleanup");
+    }
 }
 
 async fn connect(addr: SocketAddr, origin: Option<&str>) -> Result<Socket, Error> {
@@ -78,32 +106,63 @@ async fn bytes(socket: &mut Socket) -> Vec<u8> {
     }
 }
 
-/// Introduces a page that has `key`; what the agent answers.
-async fn introduce(socket: &mut Socket, key: &AgentKey) -> (Option<Message>, [u8; NONCE_LEN]) {
-    let nonce = bytes(socket).await.try_into().expect("a nonce");
-    let answer = answer(key, &nonce, &NONCE);
-    socket
-        .send(Message::Binary(answer.into()))
-        .await
-        .expect("sent");
-    (next(socket).await, nonce)
+/// Introduces the page with `key`, or without; what the agent answers,
+/// or why it hangs up. None if it says neither.
+async fn introduce(
+    socket: &mut Socket,
+    program: &str,
+    key: Option<&AgentKey>,
+) -> Option<Result<Vec<u8>, String>> {
+    let agent: [u8; NONCE_LEN] = bytes(socket).await.try_into().expect("a nonce");
+    let hello = match key {
+        Some(key) => Hello::known(program, key, &agent, &NONCE),
+        None => Hello::stranger(program),
+    };
+    let hello = Message::Binary(hello.encode().into());
+    socket.send(hello).await.expect("sent");
+    match next(socket).await? {
+        Message::Binary(answer) => {
+            if let Some(key) = key {
+                assert_eq!(
+                    answer,
+                    welcome(key, &agent, &NONCE),
+                    "the agent has the key"
+                );
+            }
+            Some(Ok(answer.to_vec()))
+        }
+        Message::Close(close) => Some(Err(close?.reason.to_string())),
+        _ => None,
+    }
 }
 
-/// A page that asked for `program`.
-async fn ask(program: Program) -> Socket {
-    let mut socket = connect(agent().await, Some(PAGE)).await.expect("let in");
-    introduce(&mut socket, &key()).await;
-    let request = Request::from(program).encode();
-    socket
-        .send(Message::Binary(request.into()))
+/// The page asks to run `program`, with or without a key.
+async fn meet(desk: &Desk, program: &str, key: Option<&AgentKey>) -> Result<Vec<u8>, String> {
+    let mut socket = connect(desk.addr, Some(PAGE)).await.expect("let in");
+    introduce(&mut socket, program, key)
         .await
-        .expect("sent");
-    socket
+        .expect("an answer")
+}
+
+/// A page that asked for `program` and was allowed to.
+async fn ask(desk: &Desk, program: Program) -> Result<Socket, String> {
+    let request = Request::from(program);
+    let mut socket = connect(desk.addr, Some(PAGE)).await.expect("let in");
+    introduce(&mut socket, &request.name, None)
+        .await
+        .expect("an answer")?;
+    let request = Message::Binary(request.encode().into());
+    socket.send(request).await.expect("sent");
+    Ok(socket)
 }
 
 /// Its standard output, its files, and how it ended.
 async fn run(program: Program) -> (String, Vec<File>, Result<(), String>) {
-    let mut socket = ask(program).await;
+    let desk = Desk::answering(YES).await;
+    let mut socket = match ask(&desk, program).await {
+        Ok(socket) => socket,
+        Err(why) => return (String::new(), Vec::new(), Err(why)),
+    };
     let (mut out, mut files) = (Vec::new(), Vec::new());
     loop {
         match next(&mut socket).await {
@@ -128,37 +187,106 @@ fn shell(script: &str) -> Program {
 }
 
 #[tokio::test]
-async fn only_listed_pages_get_through() {
-    let addr = agent().await;
+async fn pages_that_could_be_anyones_get_nowhere() {
+    let desk = Desk::answering(YES).await;
     let cases = [
         (Some(PAGE), true),
-        (Some("https://evil.example"), false),
+        (Some("http://riscos.example.org"), false),
         (Some("null"), false),
         (None, false),
     ];
     for (origin, want) in cases {
-        let connected = connect(addr, origin).await;
+        let connected = connect(desk.addr, origin).await;
         assert_eq!(connected.is_ok(), want, "{origin:?}");
     }
 }
 
 #[tokio::test]
-async fn only_pages_with_the_key_get_in() {
-    let addr = agent().await;
-    let mut socket = connect(addr, Some(PAGE)).await.expect("let in");
-    let (answered, nonce) = introduce(&mut socket, &key()).await;
-    let Some(Message::Binary(welcome)) = answered else {
-        panic!("not welcome: {answered:?}");
-    };
-    let welcome = Welcome::decode(&welcome, &key(), &nonce, &NONCE).expect("the agent has the key");
-    assert_eq!(welcome.programs, ["count", "shell", "sleep"]);
+async fn the_user_is_asked_once_per_page_and_program() {
+    let desk = Desk::answering(YES).await;
+    let given = meet(&desk, "shell", None).await.expect("allowed");
+    let page_key = AgentKey::new(given.try_into().expect("a key"));
+    assert!(page_key == key().of_page(PAGE, "shell"));
+    let list = desk.allowed().list().expect("readable");
+    assert_eq!(list, [(PAGE.to_owned(), "shell".to_owned())]);
 
-    let mut socket = connect(addr, Some(PAGE)).await.expect("let in");
-    let (answered, _) = introduce(&mut socket, &AgentKey::new([8; 32])).await;
-    let Some(Message::Close(Some(close))) = answered else {
-        panic!("a wrong key got {answered:?}");
-    };
-    assert!(close.reason.contains("does not have wimp-agent's key"));
+    let cases = [
+        ("the same again", "shell", true),
+        ("another program with that key", "count", false),
+    ];
+    for (name, program, want) in cases {
+        let met = meet(&desk, program, Some(&page_key)).await;
+        assert_eq!(met.is_ok(), want, "{name}: {met:?}");
+    }
+}
+
+#[tokio::test]
+async fn who_is_not_allowed_gets_no_key() {
+    let cases = [
+        (NO, "shell", "you did not allow it"),
+        ("exit 101", "shell", "could not open its window"),
+        (YES, "rm", "no rule for rm"),
+    ];
+    for (script, program, want) in cases {
+        let desk = Desk::answering(script).await;
+        let why = meet(&desk, program, None).await.expect_err("refused");
+        assert!(why.contains(want), "{why}");
+        assert_eq!(desk.allowed().list().expect("readable"), []);
+    }
+}
+
+#[tokio::test]
+async fn what_was_taken_back_is_asked_again() {
+    let desk = Desk::answering(NO).await;
+    let page_key = key().of_page(PAGE, "shell");
+    desk.allowed().add(PAGE, "shell").expect("written");
+    let met = meet(&desk, "shell", Some(&page_key)).await;
+    assert!(met.is_ok(), "{met:?}");
+    desk.allowed().clear().expect("removed");
+    let met = meet(&desk, "shell", Some(&page_key)).await;
+    assert_eq!(met, Err("you did not allow it".into()));
+}
+
+#[tokio::test]
+async fn a_page_cannot_ask_for_ever() {
+    let desk = Desk::answering(NO).await;
+    for _ in 0..3 {
+        let met = meet(&desk, "shell", None).await;
+        assert_eq!(met, Err("you did not allow it".into()));
+    }
+    let why = meet(&desk, "shell", None).await.expect_err("enough");
+    assert!(why.contains("turned this page down"), "{why}");
+}
+
+/// The question is the last argument, `$1` to the script.
+#[tokio::test]
+async fn the_window_gets_the_question() {
+    let desk =
+        Desk::answering("case $1 in *riscos.example.org*shell*) exit 0;; esac; exit 3").await;
+    let met = meet(&desk, "shell", None).await;
+    assert!(met.is_ok(), "{met:?}");
+}
+
+#[tokio::test]
+async fn leaving_closes_the_question() {
+    let pid_file = std::env::temp_dir().join(format!("wimp-agent-pid-{}", std::process::id()));
+    let script = format!("echo $$ > {}; exec sleep 60", pid_file.display());
+    let desk = Desk::answering(&script).await;
+    let mut socket = connect(desk.addr, Some(PAGE)).await.expect("let in");
+    bytes(&mut socket).await;
+    let hello = Hello::stranger("shell").encode();
+    socket
+        .send(Message::Binary(hello.into()))
+        .await
+        .expect("sent");
+    let pid = soon(|| {
+        let pid = std::fs::read_to_string(&pid_file).ok()?;
+        pid.ends_with('\n').then(|| pid.trim().to_owned())
+    })
+    .await;
+    drop(socket);
+    ends(&pid).await;
+    std::fs::remove_file(&pid_file).expect("cleanup");
 }
 
 #[tokio::test]
@@ -180,10 +308,10 @@ async fn programs_get_and_give_files() {
 #[tokio::test]
 async fn what_is_not_allowed_is_said() {
     let cases = [
-        (Program::new("rm").args(["-r", "/"]), "not set up to run rm"),
+        (Program::new("rm").args(["-r", "/"]), "no rule for rm"),
         (
             Program::new("count").args(["/etc/passwd"]),
-            "no call line for count",
+            "no rule for count",
         ),
     ];
     for (program, want) in cases {
@@ -245,19 +373,29 @@ async fn links_out_of_the_sandbox_are_not_followed() {
 
 #[tokio::test]
 async fn hanging_up_stops_the_program() {
-    let mut socket = ask(Program::new("sleep").args(["forever"])).await;
+    let desk = Desk::answering(YES).await;
+    let sleep = Program::new("sleep").args(["forever"]);
+    let mut socket = ask(&desk, sleep).await.expect("allowed");
     let Some(Event::Out(pid)) = Event::decode(&bytes(&mut socket).await) else {
         panic!("no process id");
     };
-    let pid = String::from_utf8(pid).expect("a number");
-    let process = Path::new("/proc").join(pid.trim());
-    assert!(process.exists());
     drop(socket);
+    ends(String::from_utf8(pid).expect("a number").trim()).await;
+}
+
+/// Waits for the process to end.
+async fn ends(pid: &str) {
+    let process = Path::new("/proc").join(pid);
+    soon(|| (!process.exists()).then_some(())).await;
+}
+
+/// What `look` finds within ten seconds.
+async fn soon<T>(look: impl Fn() -> Option<T>) -> T {
     for _ in 0..1000 {
-        if !process.exists() {
-            return;
+        if let Some(found) = look() {
+            return found;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("still running");
+    panic!("not in ten seconds");
 }

@@ -103,7 +103,11 @@
         doCheck = false;
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postInstall = ''
-          wrapProgram $out/bin/wimp-agent --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.bubblewrap ]}
+          install -Dm644 packaging/wimp-agent.desktop -t $out/share/applications
+          install -Dm644 packaging/icon.svg $out/share/icons/hicolor/scalable/apps/wimp-agent.svg
+          wrapProgram $out/bin/wimp-agent \
+            --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.bubblewrap ]} \
+            --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs}
         '';
         meta.mainProgram = "wimp-agent";
       };

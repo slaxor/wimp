@@ -37,10 +37,11 @@
       share; <b>Stop sharing</b> ends it. A mount's <code>share</code> line
       (<code>ro</code>, <code>wo</code>, <code>rw</code>) lends it to the
       session; without one, guests see none of your files.</p>
-    <p><b>Programs</b>: what an application needs from your own computer,
-      LilyPond for a score say, runs there and nowhere else, through
-      <code>wimp-agent</code>, which you install and tell what it may run.
-      Paste its key under <b>Programs</b> on an application's page.</p>
+    <p><b>Programs</b>: some things take a program on your own computer,
+      LilyPond to print a score say. It runs there and nowhere else, through
+      <a href="wimp-agent/" target="_blank">wimp-agent</a>, which you install
+      once and which asks you before a page runs a program for the first
+      time. Everything else works without it.</p>
 
     <h2>Why</h2>
     <p>Honestly: this is an experiment, a solution still looking for its
@@ -56,7 +57,23 @@
     </ul>
     <p>And it looks like RISC OS, whose way of working with windows, menus
       and files still holds up.</p>
-
+    <p><b>What reaches this server</b>, exactly:</p>
+    <ul>
+      <li>The page itself, like any web page: the server sees your address
+        when it hands it out.</li>
+      <li>Nothing from <code>/home</code>, which never leaves your browser.
+        Mounts go from your browser straight to the bucket's server; their
+        keys stay in your browser.</li>
+      <li>Shared sessions pass through the relay here. Their key is the part
+        of the link after <code>#</code>, which browsers never send to any
+        server, so the relay cannot read what passes. It does see who is
+        connected (addresses), when, and how much. Lent files go from the
+        bucket to your guests directly, by links that work for five
+        minutes.</li>
+      <li>A crash report, only if you press <b>Send</b> under it.</li>
+    </ul>
+     <p>And it looks like RISC OS, whose way of working with windows, menus
+       and files still holds up.</p>
     <h2>Who</h2>
     <p>Made by Sascha Teske at Microprojects GmbH, Hamburg. Questions, ideas,
       requests for features or for a version of your own:

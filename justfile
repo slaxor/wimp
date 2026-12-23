@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 
-apps := "drawplus stich zap filer"
+apps := "drawplus stich zap filer nined"
 
 test:
     cargo test --all-features
@@ -29,7 +29,7 @@ desktop:
     cp -r target/web target/desktop/wimp-demo
     LISTEN=127.0.0.1:8080 cargo run --package wimp-relay -- --site target/desktop
 
-# Runs programs on this computer for the pages in ~/.config/wimp/agent.
+# Runs programs on this computer for pages in the browser, after asking.
 agent *args:
     cargo run --package wimp-agent -- {{ args }}
 

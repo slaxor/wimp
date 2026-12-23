@@ -66,6 +66,9 @@ EOF
 body { margin: 0; padding: 8px; background: #777; font: 14px sans-serif; }
 #wimp-uploads { margin-bottom: 8px; color: #fff; }
 #wimp-uploads span { margin-left: 1em; }
+#wimp-programs[open] { position: relative; z-index: 2147483647; width: fit-content; padding: 8px; background: #555; }
+#wimp-programs p { max-width: 44em; margin: 6px 0; }
+#wimp-programs a { margin-right: 1em; color: #fff; }
 canvas { display: block; margin-bottom: 8px; outline: none; }
 canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #wimp-crashed { margin: 0 0 8px; padding: 8px; background: #d00; color: #fff; }

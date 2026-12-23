@@ -31,6 +31,7 @@ jobs:
           RUSTDOCFLAGS: -D warnings
 
   # The desktop page (desktop/) and the relay of shared sessions (relay/)
+  # with the packages of wimp-agent to download (desktop/wimp-agent/),
   # as <owner>/desktop-web and <owner>/wimp-relay in Gitea's registry: a
   # version tag as that version, master as :master, which the testing
   # deployment then pulls.
@@ -42,6 +43,9 @@ jobs:
       REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: scripts/agent-packages.sh desktop/wimp-agent
       - run: scripts/gitea-push.sh desktop-web image/push.sh desktop
       - run: scripts/gitea-push.sh wimp-relay relay/push.sh
       - if: github.ref_name == 'master'

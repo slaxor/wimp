@@ -26,11 +26,17 @@
 #   docs=(README.md LICENSE)        shipped along
 #   depends=(fontconfig)            further runtime packages, optional
 #   recommends=(lilypond)           optional
+#   platforms=(linux)               optional; all of linux windows web
+#   autostart=yes                   optional; the packages start
+#                                   packaging/<app>.autostart.desktop
+#                                   when the user logs in
 #
 # and provides packaging/<app>.desktop, optionally packaging/<app>.xml
 # (shared-mime-info) for its file types and packaging/icon.svg (the
 # .desktop file's Icon=<app>). The packages' license is the
-# Cargo package's.
+# Cargo package's. An AppArmor profile, packaging/<app>.apparmor, goes to
+# /usr/share/<app>/apparmor; packaging/<app>.postinst and .prerm are the
+# .deb's scripts.
 #
 #   release.sh
 set -euo pipefail
@@ -61,6 +67,8 @@ version_from_git() {
 read_description() {
   depends=()
   recommends=()
+  platforms=(linux windows web)
+  autostart=no
   # shellcheck source=/dev/null
   source packaging/release.env
   : "${app:?packaging/release.env names no app}" "${package:?}" "${description:?}"
@@ -71,6 +79,10 @@ read_description() {
 cargo_license() {
   cargo metadata --no-deps --format-version 1 --locked \
     | jq -r --arg package "${package}" '.packages[] | select(.name == $package) | .license'
+}
+
+builds_for() {
+  [[ " ${platforms[*]} " == *" $1 "* ]]
 }
 
 build() {
@@ -107,6 +119,14 @@ yaml_list() {
   done
 }
 
+deb_scripts() {
+  [[ -f "packaging/${app}.postinst" ]] || return 0
+  echo "  deb:"
+  echo "    scripts:"
+  echo "      postinstall: packaging/${app}.postinst"
+  echo "      preremove: packaging/${app}.prerm"
+}
+
 nfpm_config() {
   local doc
   echo "name: ${app}"
@@ -124,6 +144,7 @@ nfpm_config() {
   echo "archlinux:"
   echo "  packager: ${maintainer}"
   echo "overrides:"
+  deb_scripts
   echo "  rpm:"
   yaml_list "    " depends libwayland-client libxkbcommon libX11 libXcursor libXi libXrandr "${depends[@]}"
   echo "  archlinux:"
@@ -142,9 +163,18 @@ nfpm_config() {
     echo "  - src: packaging/${app}.xml"
     echo "    dst: /usr/share/mime/packages/${app}.xml"
   fi
+  if [[ -f "packaging/${app}.apparmor" ]]; then
+    echo "  - src: packaging/${app}.apparmor"
+    echo "    dst: /usr/share/${app}/apparmor"
+    echo "    packager: deb"
+  fi
+  if [[ "${autostart}" == yes ]]; then
+    echo "  - src: packaging/${app}.autostart.desktop"
+    echo "    dst: /etc/xdg/autostart/${app}.desktop"
+  fi
   for doc in "${docs[@]}"; do
     echo "  - src: ${doc}"
-    echo "    dst: /usr/share/doc/${app}/${doc}"
+    echo "    dst: /usr/share/doc/${app}/${doc##*/}"
   done
 }
 
@@ -205,23 +235,39 @@ web_page() {
   tar czf "${out}/${app}-v${version}-web.tar.gz" -C target/web .
 }
 
+release_linux() {
+  local version="$1" pair
+  for pair in "${linux_targets[@]}"; do
+    build "${pair%%:*}.${glibc}"
+    archive "${version}" "${pair%%:*}"
+  done
+  linux_packages "${version}"
+}
+
+release_windows() {
+  local version="$1"
+  build "${windows_target}"
+  archive "${version}" "${windows_target}"
+  windows_installer "${version}"
+}
+
 main() {
   [[ $# -eq 0 ]] || usage
-  local version pair
+  local version
   version="$(version_from_git)"
   export_build_env
   read_description
   rm -rf "${out}"
   mkdir -p "${out}"
-  for pair in "${linux_targets[@]}"; do
-    build "${pair%%:*}.${glibc}"
-    archive "${version}" "${pair%%:*}"
-  done
-  build "${windows_target}"
-  archive "${version}" "${windows_target}"
-  linux_packages "${version}"
-  windows_installer "${version}"
-  web_page "${version}"
+  if builds_for linux; then
+    release_linux "${version}"
+  fi
+  if builds_for windows; then
+    release_windows "${version}"
+  fi
+  if builds_for web; then
+    web_page "${version}"
+  fi
   (cd "${out}" && sha256sum -- * >SHA256SUMS)
   ls -l "${out}"
 }

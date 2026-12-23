@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+body { margin: 0; padding: 16px; background: #777; font: 15px/1.5 sans-serif; color: #000; }
+main { max-width: 42em; margin: 0 auto; padding: 1px 20px 12px; background: #ddd; border: 1px solid #000; }
+h1 { margin: 0 -20px; padding: 6px 20px; background: #eeeebb; border-bottom: 1px solid #000;
+  font-size: 18px; text-align: center; }
+h2 { font-size: 16px; margin-bottom: 4px; }
+li { margin: 4px 0; }
+a { color: #004499; }

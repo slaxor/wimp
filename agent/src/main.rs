@@ -1,44 +1,126 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! wimp-agent, started by the user on their own computer. Configuration
-//! and key are in `~/.config/wimp`, files `agent` and `agent.key`.
+//! wimp-agent, on the user's computer. In `~/.config/wimp` are the
+//! user's own rules (`agent`, optional), what they allowed
+//! (`agent.allowed`) and the agent's secret (`agent.key`). Applications
+//! bring rules in `wimp/agent.d` of the data directories, `/usr/share`
+//! say.
 
 use std::error::Error;
 use std::io::{self, ErrorKind, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio, exit};
 use std::{env, fs};
 
 use wimp::program::{AGENT, AgentKey};
-use wimp_agent::config::Config;
-use wimp_agent::router;
+use wimp_agent::allowed::Allowed;
+use wimp_agent::config::{Config, RULES};
+use wimp_agent::window::choose;
+use wimp_agent::{Agent, NO, YES, router};
 
-const USAGE: &str = "usage: wimp-agent [--key]
-  --key  show the key to paste into the page, under Programs";
+const USAGE: &str = "usage: wimp-agent [--show | --rules]
+  without   run programs for pages in the browser, after asking you
+  --show    show what is installed and what you allowed; starts it, too
+  --rules   print the rules that come with it; your own go into
+            ~/.config/wimp/agent and look the same";
+const ASK: &str = "--ask";
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> Result<(), Box<dyn Error>> {
     let dir = config_dir().ok_or("no home directory")?;
-    let key = key(&dir.join("agent.key"))?;
     let args: Vec<String> = env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => serve(config(&dir.join("agent"))?, key).await,
-        ["--key"] => {
-            println!("{}", key.to_text());
+        [] => serve(&dir),
+        ["--show"] => show(&dir),
+        ["--rules"] => {
+            print!("{RULES}");
             Ok(())
+        }
+        [ASK, question] => {
+            let allow = choose(question, &["Allow", "Don't allow"])? == 0;
+            exit(if allow { YES } else { NO })
         }
         _ => Err(USAGE.into()),
     }
 }
 
-async fn serve(config: Config, key: AgentKey) -> Result<(), Box<dyn Error>> {
+#[tokio::main]
+async fn serve(dir: &Path) -> Result<(), Box<dyn Error>> {
+    config(dir)?;
+    let own = dir.to_owned();
+    let agent = Agent {
+        rules: Box::new(move || config(&own)),
+        key: key(&dir.join("agent.key"))?,
+        allowed: allowed(dir),
+        ask: vec![me()?, ASK.into()],
+    };
     let listener = tokio::net::TcpListener::bind(AGENT)
         .await
         .map_err(|e| format!("{AGENT}: {e}"))?;
-    eprintln!(
-        "wimp-agent: running {} on {AGENT}",
-        config.programs().join(", ")
-    );
-    axum::serve(listener, router(config, key)).await?;
+    eprintln!("wimp-agent: listening on {AGENT}, for this computer only");
+    axum::serve(listener, router(agent)).await?;
     Ok(())
+}
+
+/// The window behind the entry in the computer's menu.
+fn show(dir: &Path) -> Result<(), Box<dyn Error>> {
+    let config = config(dir)?;
+    if TcpStream::connect(AGENT).is_err() {
+        Command::new(me()?).stdin(Stdio::null()).spawn()?;
+    }
+    let allowed = allowed(dir);
+    let list = allowed.list()?;
+    let text = overview(dir, &config, &list);
+    let buttons: &[&str] = if list.is_empty() {
+        &["Close"]
+    } else {
+        &["Take back", "Close"]
+    };
+    if choose(&text, buttons)? + 1 < buttons.len() {
+        allowed.clear()?;
+    }
+    Ok(())
+}
+
+/// Permissions shown at most, for the window to hold them.
+const MOST: usize = 10;
+
+fn overview(dir: &Path, config: &Config, allowed: &[(String, String)]) -> String {
+    let mut lines = vec![
+        "Runs programs for pages in your browser, after asking you. It listens \
+         on this computer only and sends nothing anywhere else."
+            .to_owned(),
+        " ".into(),
+        "Programs it can run:".into(),
+    ];
+    for (name, title, installed) in config.programs() {
+        let missing = if installed { "" } else { " (not installed)" };
+        lines.push(format!("- {name}: {title}{missing}"));
+    }
+    lines.push(" ".into());
+    if allowed.is_empty() {
+        lines.push("You allowed no page to run anything yet.".into());
+    } else {
+        lines.push("You allowed:".into());
+        let shown = allowed.iter().take(MOST);
+        lines.extend(shown.map(|(page, program)| format!("- {page}: {program}")));
+        if allowed.len() > MOST {
+            lines.push(format!("- and {} more", allowed.len() - MOST));
+        }
+    }
+    lines.push(" ".into());
+    lines.push(format!(
+        "{} is for rules of your own; agent.allowed next to it lists what you allowed.",
+        dir.join("agent").display()
+    ));
+    lines.join("\n")
+}
+
+fn me() -> io::Result<String> {
+    Ok(env::current_exe()?.display().to_string())
+}
+
+fn allowed(dir: &Path) -> Allowed {
+    Allowed::at(dir.join("agent.allowed"))
 }
 
 fn config_dir() -> Option<PathBuf> {
@@ -48,15 +130,39 @@ fn config_dir() -> Option<PathBuf> {
     Some(base.join("wimp"))
 }
 
-fn config(path: &Path) -> Result<Config, String> {
-    let text = fs::read_to_string(path).map_err(|e| {
-        format!(
-            "{}: {e}; wimp's README says what goes there",
-            path.display()
-        )
-    })?;
-    Config::parse(&text)
-        .map_err(|problems| format!("{}:\n  {}", path.display(), problems.join("\n  ")))
+fn config(dir: &Path) -> Result<Config, String> {
+    let mut files = applications_rules();
+    let own = dir.join("agent");
+    if own.exists() {
+        files.push(own);
+    }
+    Config::load(&files)
+}
+
+/// In the order of their names; the first data directory counts most.
+fn applications_rules() -> Vec<PathBuf> {
+    let dirs = env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let mut dirs: Vec<PathBuf> = env::split_paths(&dirs).collect();
+    dirs.reverse();
+    dirs.iter()
+        .flat_map(|dir| files_in(&dir.join("wimp/agent.d")))
+        .collect()
+}
+
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    if !dir.is_dir() {
+        return Vec::new();
+    }
+    let entries =
+        fs::read_dir(dir).inspect_err(|e| eprintln!("wimp-agent: {}: {e}", dir.display()));
+    let mut files: Vec<PathBuf> = entries
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.is_file())
+        .collect();
+    files.sort();
+    files
 }
 
 /// The key at `path`, made the first time.

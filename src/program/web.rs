@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Programs through `wimp-agent` on the user's computer: a WebSocket to
 //! the loopback interface per program (see [`super::protocol`]). The
-//! browser asks the user once whether the page may reach it.
+//! first time the user is asked twice: by the browser, whether the page
+//! may reach this computer's programs, and by the agent, whether it may
+//! run this one.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -13,17 +15,16 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{BinaryType, CloseEvent, MessageEvent, WebSocket};
 
-use super::{AGENT, AgentKey, Event, NONCE_LEN, Program, Request, Welcome, answer};
+use super::{AGENT, AgentKey, Event, Hello, NONCE_LEN, Program, Request, welcome};
 use crate::share::Guest;
 use crate::store;
 
-/// Where the agent's key is kept, in this browser only.
-const KEY_FILE: &str = "/home/.config/wimp/agent-key";
-const NO_AGENT: &str = "no programs here yet: run wimp-agent on this computer \
-                        and paste its key under Programs, above the windows";
-const NO_ANSWER: &str = "wimp-agent does not answer: does it run, and may this \
-                         page reach programs on this computer?";
-const STRANGER: &str = "what answers there is not the wimp-agent this key is from";
+/// The keys for what the user allowed this page, in this browser only:
+/// a line `<program> <key>` each.
+const KEYS_FILE: &str = "/home/.config/wimp/agent-keys";
+const NO_ANSWER: &str = "wimp-agent does not answer: see Programs, above the windows";
+const STRANGER: &str = "what answers there is not the wimp-agent you allowed this: \
+                        see Forget under Programs, above the windows";
 const GUEST: &str = "only the session's host can run programs";
 
 pub struct Running {
@@ -41,14 +42,14 @@ pub fn start(program: Program, wake: impl Fn() + 'static) -> io::Result<Running>
     if is_guest() {
         return Err(io::Error::new(ErrorKind::PermissionDenied, GUEST));
     }
-    let key = kept_key().ok_or_else(|| io::Error::new(ErrorKind::NotFound, NO_AGENT))?;
+    let name = program.name.clone();
     let events = Rc::new(RefCell::new(VecDeque::new()));
     let queue = Rc::clone(&events);
     let mut request = Some(Request::from(program));
     let mut ended = false;
-    let line = Line::open(key, move |socket, heard| {
+    let line = Line::open(name, move |socket, heard| {
         let event = match heard {
-            Heard::Welcome(_) => {
+            Heard::Welcome => {
                 let sent = request
                     .take()
                     .map(|r| socket.send_with_u8_array(&r.encode()));
@@ -74,44 +75,29 @@ pub fn start(program: Program, wake: impl Fn() + 'static) -> io::Result<Running>
     })
 }
 
-thread_local! {
-    /// The introduction under way for the Programs form.
-    static MEETING: RefCell<Option<Line>> = const { RefCell::new(None) };
-}
-
-/// Keeps `key` and tries it: `met` gets the names of the programs the
-/// agent runs, or why there are none.
-pub fn meet_agent(key: &str, met: impl Fn(Result<Vec<String>, String>) + 'static) {
-    let met = Rc::new(met);
-    let told = Rc::clone(&met);
-    match call_agent(key, move |result| told(result)) {
-        Ok(line) => MEETING.set(Some(line)),
-        Err(e) => met(Err(e.to_string())),
-    }
-}
-
-fn call_agent(key: &str, met: impl Fn(Result<Vec<String>, String>) + 'static) -> io::Result<Line> {
-    let key = AgentKey::parse(key)
-        .ok_or_else(|| io::Error::other("that is no key: wimp-agent --key shows it"))?;
-    store::write(KEY_FILE, key.to_text())?;
-    Line::open(key, move |_, heard| match heard {
-        Heard::Welcome(welcome) => met(Ok(welcome.programs)),
-        Heard::Closed(why) => met(Err(why)),
-        Heard::Message(_) => {}
-    })
-}
-
-/// Forgets the agent's key; this browser runs no more programs.
+/// Forgets what the user allowed this page: they are asked again.
 pub fn forget_agent() -> io::Result<()> {
-    MEETING.set(None);
-    match store::remove_file(KEY_FILE) {
+    match store::remove_file(KEYS_FILE) {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
 }
 
-fn kept_key() -> Option<AgentKey> {
-    AgentKey::parse(&store::read_to_string(KEY_FILE).ok()?)
+fn kept_keys() -> String {
+    store::read_to_string(KEYS_FILE).unwrap_or_default()
+}
+
+fn kept_key(program: &str) -> Option<AgentKey> {
+    kept_keys()
+        .lines()
+        .filter_map(|line| line.rsplit_once(' '))
+        .find(|(name, _)| *name == program)
+        .and_then(|(_, key)| AgentKey::parse(key))
+}
+
+fn keep_key(program: &str, key: &AgentKey) -> io::Result<()> {
+    let keys = kept_keys();
+    store::write(KEYS_FILE, format!("{keys}{program} {}\n", key.to_text()))
 }
 
 /// On a shared session's page the windows are someone else's; what they
@@ -136,8 +122,8 @@ fn text(e: JsValue) -> String {
 
 /// What a [`Line`] brings.
 enum Heard {
-    /// The agent is the one the key is from, and believes this page.
-    Welcome(Welcome),
+    /// The page may run the program.
+    Welcome,
     Message(Vec<u8>),
     /// It hung up, and why.
     Closed(String),
@@ -146,10 +132,10 @@ enum Heard {
 /// How far the introduction is.
 enum Stage {
     Greeting,
-    Answered {
-        agent: [u8; NONCE_LEN],
-        page: [u8; NONCE_LEN],
-    },
+    /// The agent asks the user, and will send a key.
+    Asking,
+    /// This is what an agent with the key says.
+    Expecting(Vec<u8>),
     Talking,
 }
 
@@ -163,7 +149,7 @@ struct Line {
 }
 
 impl Line {
-    fn open(key: AgentKey, heard: impl FnMut(&WebSocket, Heard) + 'static) -> io::Result<Line> {
+    fn open(program: String, heard: impl FnMut(&WebSocket, Heard) + 'static) -> io::Result<Line> {
         let socket =
             WebSocket::new(&format!("ws://{AGENT}")).map_err(|e| io::Error::other(text(e)))?;
         socket.set_binary_type(BinaryType::Arraybuffer);
@@ -176,7 +162,7 @@ impl Line {
                 return;
             };
             let bytes = Uint8Array::new(&buffer).to_vec();
-            match listen(&mut stage, &key, &other, bytes) {
+            match listen(&mut stage, &program, &other, bytes) {
                 Ok(None) => {}
                 Ok(Some(news)) => tell.borrow_mut()(&other, news),
                 Err(why) => {
@@ -216,25 +202,34 @@ impl Drop for Line {
 /// comes. An error ends the connection.
 fn listen(
     stage: &mut Stage,
-    key: &AgentKey,
+    program: &str,
     socket: &WebSocket,
     bytes: Vec<u8>,
 ) -> Result<Option<Heard>, String> {
     match stage {
         Stage::Greeting => {
-            let agent = bytes.try_into().map_err(|_| STRANGER)?;
-            let page = crate::random::bytes();
-            socket
-                .send_with_u8_array(&answer(key, &agent, &page))
-                .map_err(text)?;
-            *stage = Stage::Answered { agent, page };
-            Ok(None)
+            let agent: [u8; NONCE_LEN] = bytes.try_into().map_err(|_| STRANGER)?;
+            let hello;
+            (hello, *stage) = match kept_key(program) {
+                Some(key) => {
+                    let page = crate::random::bytes();
+                    let expected = welcome(&key, &agent, &page);
+                    let hello = Hello::known(program, &key, &agent, &page);
+                    (hello, Stage::Expecting(expected))
+                }
+                None => (Hello::stranger(program), Stage::Asking),
+            };
+            socket.send_with_u8_array(&hello.encode()).map_err(text)?;
+            return Ok(None);
         }
-        Stage::Answered { agent, page } => {
-            let welcome = Welcome::decode(&bytes, key, agent, page).ok_or(STRANGER)?;
-            *stage = Stage::Talking;
-            Ok(Some(Heard::Welcome(welcome)))
+        Stage::Asking => {
+            let key = AgentKey::new(bytes.try_into().map_err(|_| STRANGER)?);
+            keep_key(program, &key).map_err(|e| e.to_string())?;
         }
-        Stage::Talking => Ok(Some(Heard::Message(bytes))),
+        Stage::Expecting(expected) if *expected == bytes => {}
+        Stage::Expecting(_) => return Err(STRANGER.into()),
+        Stage::Talking => return Ok(Some(Heard::Message(bytes))),
     }
+    *stage = Stage::Talking;
+    Ok(Some(Heard::Welcome))
 }

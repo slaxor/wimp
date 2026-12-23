@@ -6,11 +6,12 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::process::Command;
 use std::rc::Rc;
+use std::sync::OnceLock;
 use std::{io, thread};
 
 use winit::application::ApplicationHandler;
 use winit::error::EventLoopError;
-use winit::event_loop::EventLoop;
+use winit::event_loop::{EventLoop, EventLoopProxy};
 use winit::window::{Window, WindowAttributes};
 
 use super::session::Place;
@@ -20,12 +21,24 @@ use crate::clipboard::{Clipboard, Memory};
 /// Whether the application runs on after its last window closed.
 pub const RUNS_WITHOUT_WINDOWS: bool = false;
 
+/// Reaches the event loop from any thread.
+static WAKER: OnceLock<EventLoopProxy<Wake>> = OnceLock::new();
+
 pub fn run<A: ApplicationHandler<Wake> + 'static>(
     _app_name: &str,
     mut app: A,
 ) -> Result<Option<A>, EventLoopError> {
-    EventLoop::with_user_event().build()?.run_app(&mut app)?;
+    let event_loop = EventLoop::with_user_event().build()?;
+    WAKER.get_or_init(|| event_loop.create_proxy());
+    event_loop.run_app(&mut app)?;
     Ok(Some(app))
+}
+
+/// Tells the event loop that the views have news.
+pub fn wake() {
+    if let Some(waker) = WAKER.get() {
+        let _ = waker.send_event(Wake::Views);
+    }
 }
 
 pub fn report(message: &str) {

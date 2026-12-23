@@ -49,6 +49,8 @@ use windows::{Restore, Windows};
     expect(dead_code, reason = "only the page wakes the event loop")
 )]
 enum Wake {
+    /// A thread of the application's has news (see [`wake`]).
+    Views,
     /// The desktop asks for a new window (see [`View::new_window`]).
     Launch,
     /// Another application asks to open a file (see [`View::open_file`]).
@@ -212,6 +214,23 @@ fn start<V: View + 'static>(app: &str, windows: Windows<V>) -> Result<(), Box<dy
         Some(windows) => windows.error.map_or(Ok(()), Err),
         None => Ok(()),
     }
+}
+
+/// Has every window's [`View::woken`] called soon, from the event loop.
+/// For background threads: they leave their result where the view finds
+/// it, a channel say, and call this. While no event loop runs, nothing
+/// happens.
+///
+/// ```no_run
+/// let (results, _receiver) = std::sync::mpsc::channel();
+/// std::thread::spawn(move || {
+///     let done = results.send("the answer");
+///     wimp::frontend::wake();
+///     done
+/// });
+/// ```
+pub fn wake() {
+    platform::wake();
 }
 
 /// Tells the user about a problem that has no window to show it: on

@@ -685,6 +685,12 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, wake: Wake) {
         match wake {
+            Wake::Views => {
+                for i in (0..self.wins.len()).rev() {
+                    let action = self.wins[i].view.woken();
+                    self.apply(event_loop, i, action);
+                }
+            }
             Wake::Launch => self.launch(event_loop),
             Wake::Open(path) => self.open_file(event_loop, &path),
             Wake::Arrived(dir, problems) => self.arrived(event_loop, &dir, problems),

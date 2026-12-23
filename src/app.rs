@@ -155,6 +155,12 @@ pub trait View: Sized {
         Action::None
     }
 
+    /// A thread of the application's has news (see `frontend::wake`).
+    /// Every view is asked; each looks whether the news are for it.
+    fn woken(&mut self) -> Action<Self> {
+        Action::None
+    }
+
     /// A new, empty window of the same application, for a launcher: the
     /// desktop's icon bar asks for one when the application already
     /// runs. None unless the view makes one.

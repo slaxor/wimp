@@ -77,7 +77,8 @@ const MOUNT_FIELDS: [(&str, &str); 7] = [
 type Fields = Rc<Vec<(&'static str, HtmlInputElement)>>;
 
 thread_local! {
-    /// Tells the event loop when uploaded files have arrived.
+    /// Tells the event loop when uploaded files have arrived, or views
+    /// have news.
     static WAKER: RefCell<Option<EventLoopProxy<Wake>>> = const { RefCell::new(None) };
 }
 
@@ -914,6 +915,15 @@ fn import(files: Option<FileList>, dir: &Path, status: Option<&HtmlElement>) {
             report(&format!("{e:?}"));
         }
     }
+}
+
+/// Tells the event loop that the views have news.
+pub fn wake() {
+    WAKER.with_borrow(|waker| {
+        if let Some(waker) = waker {
+            let _ = waker.send_event(Wake::Views);
+        }
+    });
 }
 
 /// Tells the event loop how much of the file to `path` is uploaded.

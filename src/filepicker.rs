@@ -6,9 +6,10 @@
 //! `/`), double-clicking or Return takes the field: a directory is
 //! entered, a file chosen. The field also takes paths, absolute, relative
 //! or with `~/`, and is edited like any [`TextField`]; Backspace in an
-//! empty field goes to the parent. Saving over an existing file needs a second OK. A
-//! save picker with a filetype gives the chosen name that type's `,xxx`
-//! suffix.
+//! empty field goes to the parent. Saving over an existing file needs a second OK.
+//! Names show without their `,xxx` filetype suffix, as on RISC OS; a file
+//! chosen by such a name keeps it, and a save picker with a filetype gives
+//! the chosen name that type's suffix.
 //!
 //! The picker is drawn over the window and gets its input until it reports
 //! [`PickEvent::Chosen`] or [`PickEvent::Cancelled`]:
@@ -23,7 +24,7 @@
 //! let dir = std::env::temp_dir().join(format!("wimp-picker-{}", std::process::id()));
 //! std::fs::create_dir_all(&dir)?;
 //! let mut picker = FilePicker::new(PickMode::Save, &dir, "").typed(0xaff, "drawing");
-//! assert_eq!(picker.name(), "drawing,aff");
+//! assert_eq!(picker.name(), "drawing");
 //!
 //! let (window, font) = (Rect::new(0, 0, 640, 480), Font::spleen());
 //! let enter = Input::Key(Stroke::plain(Key::Return));
@@ -118,7 +119,7 @@ impl FilePicker {
     pub fn save(current: Option<&Path>) -> FilePicker {
         let name = current
             .and_then(Path::file_name)
-            .map(|n| n.to_string_lossy().into_owned())
+            .map(|n| filetype::shown(&n.to_string_lossy()).to_owned())
             .unwrap_or_default();
         FilePicker::new(PickMode::Save, &start_dir(current), &name)
     }
@@ -132,8 +133,7 @@ impl FilePicker {
     pub fn typed(mut self, filetype: u16, untitled: &str) -> FilePicker {
         self.filetype = Some(filetype);
         if self.name.is_empty() {
-            let named = filetype::with(Path::new(untitled), filetype);
-            self.name.set(&named.display().to_string());
+            self.name.set(untitled);
         }
         self
     }
@@ -248,7 +248,7 @@ impl FilePicker {
         let name = if item.dir && item.name != PARENT {
             format!("{}/", item.name)
         } else {
-            item.name.clone()
+            filetype::shown(&item.name).to_owned()
         };
         self.name.set(&name);
         self.overwrite = None;
@@ -292,7 +292,7 @@ impl FilePicker {
             self.name.set("");
             return PickEvent::Redraw;
         }
-        let path = resolve(&self.dir, &name);
+        let path = resolve(&self.dir, &self.real_name(&name));
         if store::is_dir(&path) {
             self.enter(&path);
             self.name.set("");
@@ -315,6 +315,15 @@ impl FilePicker {
             }
             PickMode::Save => PickEvent::Chosen(path),
         }
+    }
+
+    /// `name` as typed, as the file in the directory shown so is called:
+    /// with its type.
+    fn real_name(&self, name: &str) -> String {
+        self.items
+            .iter()
+            .find(|i| !i.dir && filetype::shown(&i.name) == name)
+            .map_or_else(|| name.to_owned(), |i| i.name.clone())
     }
 
     fn geometry(&self, bounds: Rect, font: &Font) -> Geometry {
@@ -381,7 +390,7 @@ impl FilePicker {
             let label = if item.dir && item.name != PARENT {
                 format!("{}/", item.name)
             } else {
-                item.name.clone()
+                filetype::shown(&item.name).to_owned()
             };
             text(
                 canvas,
@@ -582,6 +591,34 @@ mod tests {
     }
 
     #[test]
+    fn typed_files_show_without_their_type_and_keep_it() {
+        let t = Tree::new("typed-names");
+        fs::write(t.0.join("logo,aff"), "draw").expect("temp file");
+        fs::write(t.0.join("notes,fff"), "text").expect("temp file");
+        let mut p = FilePicker::save(Some(&t.0.join("notes,fff")));
+        assert_eq!(p.name(), "notes");
+        assert!(
+            names(&p).contains(&"logo,aff"),
+            "the real names stay behind"
+        );
+        let cases = [
+            (None, "notes", t.0.join("notes,fff")),
+            (None, "fresh", t.0.join("fresh")),
+            (Some(0xaff), "logo", t.0.join("logo,aff")),
+            (Some(0xaff), "plan", t.0.join("plan,aff")),
+        ];
+        for (filetype, name, want) in cases {
+            p.filetype = filetype;
+            p.name.set(name);
+            let mut got = key(&mut p, Key::Return);
+            if got == PickEvent::Redraw {
+                got = key(&mut p, Key::Return);
+            }
+            assert_eq!(got, PickEvent::Chosen(want), "{name} as {filetype:?}");
+        }
+    }
+
+    #[test]
     fn saving_over_a_file_needs_a_second_ok() {
         let t = Tree::new("save");
         let mut p = FilePicker::save(Some(&t.0.join("b.txt")));
@@ -602,7 +639,11 @@ mod tests {
     fn typed_saves_get_the_filetype_suffix() {
         let t = Tree::new("filetype");
         let mut p = FilePicker::save(None).typed(0xAFF, "DrawFile");
-        assert_eq!(p.name(), "DrawFile,aff");
+        assert_eq!(
+            p.name(),
+            "DrawFile",
+            "the type is the picker's, not the name's"
+        );
         send(
             &mut p,
             Input::Key(Stroke {

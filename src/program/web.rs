@@ -142,10 +142,8 @@ enum Stage {
 /// A connection to the agent; dropping it hangs up.
 struct Line {
     socket: WebSocket,
-    _handlers: (
-        Closure<dyn FnMut(MessageEvent)>,
-        Closure<dyn FnMut(CloseEvent)>,
-    ),
+    _on_message: Closure<dyn FnMut(MessageEvent)>,
+    _on_close: Closure<dyn FnMut(CloseEvent)>,
 }
 
 impl Line {
@@ -183,7 +181,8 @@ impl Line {
         socket.set_onclose(Some(on_close.as_ref().unchecked_ref()));
         Ok(Line {
             socket,
-            _handlers: (on_message, on_close),
+            _on_message: on_message,
+            _on_close: on_close,
         })
     }
 }

@@ -106,6 +106,8 @@ of its flake (which takes the tools from wimp's:
   says what goes there.
 - `scripts/gitea-release.sh <tag> dist/*` puts them on the Gitea
   release of the tag.
+- `scripts/github-release.sh <tag> dist/*` puts the same files on the
+  release of the GitHub mirror, and the tag with them.
 - `scripts/gitea-push.sh <app>-web <wimp>/image/push.sh target/web`
   pushes the page as an image to Gitea's registry: as the version and
   `latest` for a tag, as `:master` for master.
@@ -140,12 +142,22 @@ of its flake (which takes the tools from wimp's:
         run: bash "${WIMP}/scripts/testing-rollout.sh" <app>
         env:
           TESTING_KUBECONFIG: ${{ secrets.TESTING_KUBECONFIG }}
+      - if: startsWith(github.ref, 'refs/tags/v') && vars.MIRROR != ''
+        run: bash "${WIMP}/scripts/github-release.sh" "${GITHUB_REF_NAME}" dist/*
+        env:
+          MIRROR: ${{ vars.MIRROR }}
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
 ```
 
 `REGISTRY_TOKEN` is a token that may write packages, a secret like
 `CRASH_REPORTS_SECRET`; the job's own token may only write releases.
 `TESTING_KUBECONFIG` is a kubeconfig for the testing namespace whose
 account may only restart deployments there.
+
+A repository with a mirror on GitHub names it in the Actions variable
+`MIRROR`, `slaxor/drawplus` say; without that nothing goes there.
+`MIRROR_TOKEN` is a secret with a fine-grained GitHub token for the
+mirrors that may write Contents.
 
 ### Shared sessions
 

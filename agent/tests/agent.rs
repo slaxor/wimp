@@ -337,7 +337,7 @@ async fn the_sandbox_shows_only_the_work() {
         ("accounts", "cat /etc/passwd || echo nothing", "nothing\n"),
         (
             "the environment",
-            "env | cut -d= -f1 | sort | tr '\\n' ' '",
+            "tr '\\0' '\\n' < /proc/$$/environ | cut -d= -f1 | sort | tr '\\n' ' '",
             "HOME PATH PWD ",
         ),
         (

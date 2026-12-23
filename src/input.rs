@@ -7,7 +7,7 @@
 
 use crate::keymap::Stroke;
 
-/// Mouse buttons by their RISC OS names (left, middle, right).
+/// Mouse buttons by what they do: Select (left), Menu (middle), Adjust (right).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
     /// Left button: choose.

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 
-apps := "drawplus stich zap filer nined"
+apps := "rsdraw rsscore rstext rsfiler rsnined"
 
 test:
     cargo test --all-features

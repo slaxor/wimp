@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! wimp: a RISC OS look-and-feel toolkit for small applications.
+//! wimp: a desktop toolkit with a retro look for small applications.
 //!
 //! Applications draw everything themselves, in software, into a plain
 //! `0x00RRGGBB` pixel buffer: window furniture, menus, dialogue boxes and

@@ -51,7 +51,7 @@ impl Click {
     }
 }
 
-/// RISC OS meaning of a mouse button.
+/// What a mouse button does: Select, Menu or Adjust.
 pub(super) fn map_button(button: MouseButton) -> Option<Button> {
     match button {
         MouseButton::Left => Some(Button::Select),

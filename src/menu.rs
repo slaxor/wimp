@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! RISC OS menus: grey title bar, white entries, inverted highlight,
+//! Menus: grey title bar, white entries, inverted highlight,
 //! dotted separators, submenu arrows, ticks and shaded entries.
 
 use crate::canvas::{Canvas, Rect};
@@ -80,7 +80,7 @@ pub struct Open {
 }
 
 impl Open {
-    /// Opens `menu` near the pointer the RISC OS way (left edge a little
+    /// Opens `menu` near the pointer (left edge a little
     /// left of the pointer), kept inside `bounds`.
     pub fn new(menu: Menu, px: i32, py: i32, bounds: Rect, font: &Font) -> Self {
         Self::at(menu, px - POINTER_OFFSET, py - TOOL / 2, bounds, font)
@@ -141,7 +141,7 @@ impl Open {
     }
 
     /// Whether `x` lies over the submenu arrow area of entry `i`; moving
-    /// there opens the submenu, as on RISC OS.
+    /// there opens the submenu.
     pub fn in_arrow(&self, i: usize, x: i32) -> bool {
         self.items.get(i).is_some_and(|r| x >= r.right() - ARROW_W)
     }
@@ -236,7 +236,7 @@ mod tests {
 
     fn sample() -> Menu {
         Menu {
-            title: "Zap".into(),
+            title: "Text".into(),
             items: vec![
                 Item::sub("File"),
                 Item::leaf("Misc").then_separator(),

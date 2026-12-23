@@ -5,7 +5,7 @@
 //! clipboard and a place for messages without a window.
 //!
 //! The windows have no decorations of the window manager's: views draw
-//! RISC OS furniture themselves (see [`crate::furniture`]). The pixel
+//! furniture themselves (see [`crate::furniture`]). The pixel
 //! scale follows the display, rounded to a whole number, or
 //! `WIMP_SCALE`. Under sway, the back icon and window cycling go through
 //! sway's marks, since Wayland lets no program raise its own windows.
@@ -263,10 +263,10 @@ pub fn system_clipboard() -> Rc<RefCell<dyn Clipboard>> {
 /// The pixel surface of a window.
 type Surface = softbuffer::Surface<Rc<Window>, Rc<Window>>;
 
-/// A window without decorations (the application draws RISC OS
+/// A window without decorations (the application draws the
 /// furniture itself) and its surface, `size` in logical pixels. `app`
 /// names the application to the window manager: the Wayland app_id and
-/// the X11 `WM_CLASS`, e.g. for sway's `for_window [app_id="zap"]`. In
+/// the X11 `WM_CLASS`, e.g. for sway's `for_window [app_id="rstext"]`. In
 /// the browser the window is a canvas appended to the page.
 fn create_window(
     event_loop: &ActiveEventLoop,

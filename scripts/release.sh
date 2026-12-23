@@ -18,8 +18,8 @@
 #
 # The application describes itself in packaging/release.env (bash):
 #
-#   app=drawplus                    the binary and the packages
-#   package=drawplus-gui            the Cargo package building it
+#   app=rsdraw                    the binary and the packages
+#   package=rsdraw-gui            the Cargo package building it
 #   description="..."               one line
 #   section=graphics                Debian section
 #   homepage=https://...

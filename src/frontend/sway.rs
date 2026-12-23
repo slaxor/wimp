@@ -145,7 +145,7 @@ mod tests {
         (
             Sway {
                 socket: dir,
-                app: "zap".into(),
+                app: "rstext".into(),
             },
             server,
         )
@@ -156,15 +156,15 @@ mod tests {
         let tree = r#"{"nodes": [
             {"id": 4, "marks": ["other-1"], "rect": {"x": 0, "y": 0, "width": 9, "height": 9},
              "window_rect": {"x": 0, "y": 0, "width": 9, "height": 9}},
-            {"id": 5, "marks": ["zap-7-2"], "focused": false,
+            {"id": 5, "marks": ["rstext-7-2"], "focused": false,
              "rect": { "x": 640, "y": -20, "width": 640, "height": 480 },
              "deco_rect": {"x": 0, "y": 0, "width": 0, "height": 0},
              "window_rect": { "x": 2, "y": 24, "width": 636, "height": 454 }}
         ]}"#;
         let cases = [
-            ("zap-7-2", Some((642, 4))),
+            ("rstext-7-2", Some((642, 4))),
             ("other-1", Some((0, 0))),
-            ("zap-7-9", None),
+            ("rstext-7-9", None),
         ];
         for (mark, want) in cases {
             assert_eq!(content_origin(tree, mark), want, "{mark}");
@@ -197,7 +197,7 @@ mod tests {
             let sent = server.join().expect("server thread");
             assert_eq!(
                 sent,
-                format!("[con_mark=\"zap-{}-7\"] focus", std::process::id())
+                format!("[con_mark=\"rstext-{}-7\"] focus", std::process::id())
             );
             assert_eq!(result.is_ok(), ok, "{reply}");
             std::fs::remove_file(&sway.socket).expect("cleanup");

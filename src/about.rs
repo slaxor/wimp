@@ -160,11 +160,11 @@ mod tests {
     use crate::keymap::{Key, Stroke};
 
     const FULL: About = About {
-        name: "filer",
+        name: "rsfiler",
         version: "0.1.0-3-gabc1234",
         authors: "Sascha Teske:Ingo Muhlack",
         license: "GPL-3.0-or-later",
-        homepage: "https://git.int.m11s.de/slaxor/filer",
+        homepage: "https://git.int.m11s.de/slaxor/rsfiler",
     };
 
     #[test]
@@ -178,10 +178,10 @@ mod tests {
         let cases = [
             (
                 FULL,
-                "filer 0.1.0-3-gabc1234\n(c) Sascha Teske, Ingo Muhlack\nLicense: GPL-3.0-or-later, no warranty\n\
-                 https://git.int.m11s.de/slaxor/filer\nwimp 0.2.4 (1a2b3c4)",
+                "rsfiler 0.1.0-3-gabc1234\n(c) Sascha Teske, Ingo Muhlack\nLicense: GPL-3.0-or-later, no warranty\n\
+                 https://git.int.m11s.de/slaxor/rsfiler\nwimp 0.2.4 (1a2b3c4)",
             ),
-            (bare, "filer 0.1.0-3-gabc1234\nwimp 0.2.4 (1a2b3c4)"),
+            (bare, "rsfiler 0.1.0-3-gabc1234\nwimp 0.2.4 (1a2b3c4)"),
         ];
         for (about, want) in cases {
             assert_eq!(about.text_with("0.2.4 (1a2b3c4)"), want);

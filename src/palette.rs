@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The standard RISC OS 3 desktop (Wimp) palette as `0x00RRGGBB`.
+//! The desktop palette, sixteen colours, as `0x00RRGGBB`.
 
 /// Wimp colour 0.
 pub const WHITE: u32 = 0xFFFFFF;
@@ -34,7 +34,7 @@ pub const ORANGE: u32 = 0xFFBB00;
 /// Wimp colour 15.
 pub const LIGHT_BLUE: u32 = 0x00BBFF;
 
-/// Wimp colours 0..=15 by number, as used in RISC OS templates.
+/// The colours 0..=15 by number.
 pub const WIMP: [u32; 16] = [
     WHITE, GREY1, GREY2, GREY3, GREY4, GREY5, GREY6, BLACK, DARK_BLUE, YELLOW, GREEN, RED, CREAM,
     ARMY_GREEN, ORANGE, LIGHT_BLUE,

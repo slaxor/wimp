@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! A Filer-like file picker for Open and Save: a directory listing with
+//! A file picker for Open and Save: a directory listing with
 //! the parent as `^`, a name field and OK/Cancel, drawn over the window.
 //!
 //! Clicking an entry puts its name in the field (directories end in
@@ -7,7 +7,7 @@
 //! entered, a file chosen. The field also takes paths, absolute, relative
 //! or with `~/`, and is edited like any [`TextField`]; Backspace in an
 //! empty field goes to the parent. Saving over an existing file needs a second OK.
-//! Names show without their `,xxx` filetype suffix, as on RISC OS; a file
+//! Names show without their `,xxx` filetype suffix; a file
 //! chosen by such a name keeps it, and a save picker with a filetype gives
 //! the chosen name that type's suffix. Each name has its icon
 //! ([`crate::icons`]). A picker for some kinds of file only

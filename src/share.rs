@@ -24,8 +24,8 @@
 //! use wimp::share::{Guest, Message, Owner};
 //!
 //! let owner = Owner::new([7; 64]);
-//! let link = owner.link("https://riscos.example.org");
-//! let (path, fragment) = link["https://riscos.example.org".len()..]
+//! let link = owner.link("https://desk.example.org");
+//! let (path, fragment) = link["https://desk.example.org".len()..]
 //!     .split_once('#')
 //!     .expect("a fragment");
 //! let guest = Guest::from_location(path, fragment).expect("a session link");
@@ -130,7 +130,7 @@ impl Owner {
         URL_SAFE_NO_PAD.encode(self.secret.0)
     }
 
-    /// The link for guests at `origin`, e.g. `https://riscos.example.org`.
+    /// The link for guests at `origin`, e.g. `https://desk.example.org`.
     pub fn link(&self, origin: &str) -> String {
         format!("{origin}/{}#{}", self.id(), self.key.text())
     }
@@ -786,7 +786,7 @@ mod tests {
             ((path, hashed.as_str()), Some(id.as_str())),
             (("/", fragment), None),
             ((path, ""), None),
-            (("/drawplus", fragment), None),
+            (("/rsdraw", fragment), None),
             ((&format!("/{}x", &id[1..]), "short"), None),
         ];
         for ((path, fragment), want) in cases {

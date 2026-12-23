@@ -1,8 +1,8 @@
 # wimp
 
 A RISC OS look-and-feel toolkit for small Rust applications, shared by
-[zap](https://git.int.m11s.de/slaxor/zap),
-[drawplus](https://git.int.m11s.de/slaxor/drawplus) and stich. Applications
+[rstext](https://git.int.m11s.de/slaxor/rstext),
+[rsdraw](https://git.int.m11s.de/slaxor/rsdraw) and rsscore. Applications
 draw everything in software into a `0x00RRGGBB` buffer; wimp provides
 the window furniture, menus, dialogue boxes, a file picker and, with
 the `winit` feature, the windows themselves, natively and in the
@@ -34,7 +34,7 @@ module starts with an example that runs as a test.
 | `furniture` | Back, close and toggle icons, title bar, scroll bars, resize icon |
 | `app`, `frontend` (feature `winit`) | A `View` per window and the event loop that runs them |
 | `input`, `keymap`, `command` | Mouse and keys; `Keys` files binding keys to `NAME "arg":NAME` commands |
-| `menus`, `popups`, `menu` | Zap-style `Menus` files, cascading menus on the Menu button |
+| `menus`, `popups`, `menu` | `Menus` files, cascading menus on the Menu button |
 | `dialog`, `button`, `field`, `filepicker` | A box with buttons, buttons alone, a text field with a caret, Open and Save |
 | `crash` (feature `winit`) | A window offering to send a report when the program panics |
 | `store`, `filetype`, `clipboard`, `time` | Files, `,xxx` filetypes, clipboard and clock, natively and in the browser |
@@ -74,8 +74,8 @@ place and size.
 
 ### Desktop
 
-`desktop/` is a page with a RISC OS icon bar: one icon per application
-in its `apps.json`, each served from its own directory (`/drawplus/`,
+`desktop/` is riscydesk, a page with an icon bar: one icon per application
+in its `apps.json`, each served from its own directory (`/rsdraw/`,
 ...). A click loads the application; once it runs, a click asks it for
 a new window (`View::new_window`). Applications that kept windows start
 by themselves when the page loads. The applications share the page, so
@@ -85,7 +85,7 @@ the CI pushes the page as `<owner>/desktop-web` to Gitea's registry on
 a version tag, with `apps.json` meant to come from the deployment.
 
 One application hands another a file with `frontend::open_with(app,
-path)`, as the filer does on a double click: natively it runs `app
+path)`, as rsfiler does on a double click: natively it runs `app
 path`; on the desktop page the page starts `app` if it does not run yet
 and the file reaches its `View::open_file`. Within one application a
 drag let go over another of its windows reaches that window's
@@ -242,7 +242,7 @@ rule() {
   printf '{"AllowedOrigins":["%s"],"AllowedMethods":["GET","PUT","POST","HEAD","DELETE"],"AllowedHeaders":["authorization","x-amz-content-sha256","x-amz-date","content-type"],"ExposeHeaders":["etag"]}' "$1"
 }
 aws s3api put-bucket-cors --endpoint-url https://objs.example.org --bucket shared \
-  --cors-configuration "{\"CORSRules\":[$(rule https://drawplus.example.org),$(rule https://zap.example.org)]}"
+  --cors-configuration "{\"CORSRules\":[$(rule https://rsdraw.example.org),$(rule https://rstext.example.org)]}"
 ```
 
 One rule per origin: Garage answers a preflight with all origins of the

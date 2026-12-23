@@ -259,7 +259,7 @@ mod tests {
     }
 
     fn unsaved() -> Dialog<Answer> {
-        Dialog::new("drawplus", "Drawing modified: save it before closing?")
+        Dialog::new("rsdraw", "Drawing modified: save it before closing?")
             .button("Discard", Answer::Discard)
             .button("Cancel", Answer::Cancel)
             .cancel()
@@ -335,9 +335,9 @@ mod tests {
             ),
             ("", 10, vec![""]),
             (
-                "filer 0.1.0\nwimp 0.2.4",
+                "rsfiler 0.1.0\nwimp 0.2.4",
                 20,
-                vec!["filer 0.1.0", "wimp 0.2.4"],
+                vec!["rsfiler 0.1.0", "wimp 0.2.4"],
             ),
             ("a\n\nb", 20, vec!["a", "", "b"]),
         ];

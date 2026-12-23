@@ -1,4 +1,4 @@
-wimp
+wimp (windows, icons, menus, pointer)
 Copyright (C) 2026 Sascha Teske
 
 This program is free software: you can redistribute it and/or modify
@@ -10,7 +10,7 @@ WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 Additional term under section 7(e) of the GNU GPL version 3: no rights
-are granted under trademark law for the names "wimp", "wimp",
+are granted under trademark law for the names "wimp", "riscydesk",
 "Microprojects" or "m11s", or for their logos. A modified version
 must not be distributed under these names in a way that suggests it
 is the original or endorsed by its authors.

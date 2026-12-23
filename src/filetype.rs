@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! RISC OS filetypes on other filesystems, kept as a `,xxx` suffix on the
-//! name the way HostFS, NFS and unzip on RISC OS do: `logo,aff` is a
-//! DrawFile (&AFF). Like RISC OS, applications show names without it
+//! Filetypes, three hex digits, kept as a `,xxx` suffix on the name, an
+//! old convention for filesystems without types: `logo,aff` is a
+//! DrawFile (&AFF). Applications show names without it
 //! ([`shown`]) and keep it when a file is renamed ([`renamed`]).
 //!
 //! ```
@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 /// Text, what a file without a type counts as.
 pub const TEXT: u16 = 0xfff;
 
-/// Filetypes by their RISC OS names, the ones offered first.
+/// Filetypes by name, the ones offered first.
 pub const KNOWN: &[(u16, &str)] = &[
     (TEXT, "Text"),
     (0xaff, "DrawFile"),
@@ -72,7 +72,7 @@ pub fn kind(name: &str) -> String {
 /// A kind of file, for a file picker to list only those.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// A RISC OS filetype; Text takes in files with neither a type nor
+    /// A filetype; Text takes in files with neither a type nor
     /// an extension.
     Type(u16),
     /// An extension, in lower case, of a file without a filetype.
@@ -111,7 +111,7 @@ pub fn renamed(old: &str, new: &str) -> String {
     }
 }
 
-/// `filetype`'s RISC OS name, else `&xxx`.
+/// `filetype`'s name, else `&xxx`.
 pub fn name(filetype: u16) -> String {
     KNOWN
         .iter()

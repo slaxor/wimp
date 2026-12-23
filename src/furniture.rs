@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! RISC OS 3.5+ style window furniture: tool icons, title bar, scroll bars.
+//! Window furniture: tool icons, title bar, scroll bars.
 //!
 //! A window is its [`Layout`]: where each [`Part`] is, and which part a
 //! click hit. The application draws the work area, then the furniture
@@ -78,7 +78,7 @@ const HIT_ORDER: [Part; 12] = [
 ];
 
 /// Geometry of a window of `w` x `h` pixels. Neighbouring parts overlap by
-/// one pixel so they share a single black border line, as on RISC OS.
+/// one pixel so they share a single black border line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     /// Window width.

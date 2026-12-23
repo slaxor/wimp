@@ -34,7 +34,7 @@ async fn connect(addr: SocketAddr, path: &str) -> Socket {
 }
 
 async fn host(addr: SocketAddr, owner: &Owner) -> Socket {
-    let mut socket = connect(addr, &format!("/relay/{}/zap?host", owner.id())).await;
+    let mut socket = connect(addr, &format!("/relay/{}/rstext?host", owner.id())).await;
     socket
         .send(Message::Text(owner.proof().into()))
         .await
@@ -69,7 +69,7 @@ async fn frames_go_between_host_and_guests() {
     let owner = Owner::new([1; 64]);
     let mut host = host(addr, &owner).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let guest_path = format!("/relay/{}/zap", owner.id());
+    let guest_path = format!("/relay/{}/rstext", owner.id());
     let mut first = connect(addr, &guest_path).await;
     assert_eq!(next(&mut host).await, Message::Text("joined 1".into()));
     let mut second = connect(addr, &guest_path).await;
@@ -114,7 +114,7 @@ async fn strangers_are_turned_away() {
     let addr = relay(Limits::default()).await;
     let owner = Owner::new([2; 64]);
     let impostor = Owner::new([3; 64]);
-    let mut wrong_proof = connect(addr, &format!("/relay/{}/zap?host", owner.id())).await;
+    let mut wrong_proof = connect(addr, &format!("/relay/{}/rstext?host", owner.id())).await;
     wrong_proof
         .send(Message::Text(impostor.proof().into()))
         .await
@@ -123,12 +123,12 @@ async fn strangers_are_turned_away() {
         ("wrong proof", wrong_proof, NOT_HOST),
         (
             "no host",
-            connect(addr, &format!("/relay/{}/zap", owner.id())).await,
+            connect(addr, &format!("/relay/{}/rstext", owner.id())).await,
             NO_SESSION,
         ),
         (
             "bad id",
-            connect(addr, "/relay/short/zap").await,
+            connect(addr, "/relay/short/rstext").await,
             NO_SESSION,
         ),
     ];
@@ -143,7 +143,7 @@ async fn a_new_host_replaces_the_old_one() {
     let owner = Owner::new([4; 64]);
     let mut old = host(addr, &owner).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let mut guest = connect(addr, &format!("/relay/{}/zap", owner.id())).await;
+    let mut guest = connect(addr, &format!("/relay/{}/rstext", owner.id())).await;
     assert_eq!(next(&mut old).await, Message::Text("joined 1".into()));
     let _new = host(addr, &owner).await;
     assert!(matches!(next(&mut old).await, Message::Close(_)));

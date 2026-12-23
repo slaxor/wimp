@@ -228,7 +228,7 @@ pub trait View: Sized {
     }
 
     /// What the menu entry under the pointer does, or None when the
-    /// pointer is on no entry, for the window to show like RISC OS
+    /// pointer is on no entry, for the window to show as
     /// interactive help.
     fn menu_help(&mut self, _help: Option<String>) -> Action<Self> {
         Action::None

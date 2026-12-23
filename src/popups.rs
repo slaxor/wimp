@@ -307,7 +307,7 @@ impl Popups {
     }
 
     /// What the highlighted entry of the innermost menu does, for the
-    /// application to show like RISC OS interactive help.
+    /// application to show as interactive help.
     pub fn hover_help(&self, ctx: &MenuContext) -> Option<String> {
         let level = self
             .levels

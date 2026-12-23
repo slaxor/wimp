@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Zap `Menus` source files: menu definitions plus a small preprocessor.
+//! `Menus` source files: menu definitions plus a small preprocessor.
 //!
 //! ```text
 //! | comment
 //! #ifdef Devel            (also #ifndef, #else, #endif, "#ifdef | A B" = A or B)
-//! .Zap.Window "Zap"       menu header: name and title
+//! .Text.Window "Text"       menu header: name and title
 //! =Options.Window         alias for the menu above
 //!     "Save"   QUICKSAVE > SAVE      label, command, dynamic submenu
 //!     "Misc"   > .Misc               submenu defined elsewhere in the file
@@ -270,9 +270,9 @@ fn unquote(s: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    const SRC: &str = r#"#zap-main-menus
+    const SRC: &str = r#"#rstext-main-menus
 | window menu
-.Zap.Window "Zap"
+.Text.Window "Text"
 	"File..."	SAVE > .File
 	*	"\Ssave the file."
 	"Mode"		> MODELIST
@@ -306,7 +306,7 @@ mod tests {
         ];
         for (defines, want) in cases {
             let set = MenuSet::parse(SRC, defines).expect("source parses");
-            assert_eq!(labels(&set, "Zap.Window"), want, "defines {defines:?}");
+            assert_eq!(labels(&set, "Text.Window"), want, "defines {defines:?}");
         }
     }
 
@@ -316,13 +316,13 @@ mod tests {
         let entry = |menu: &str, i: usize| set.get(menu).expect("menu exists").entries[i].clone();
         let cases = [
             (
-                entry("Zap.Window", 0),
+                entry("Text.Window", 0),
                 Some("SAVE"),
                 Some(Submenu::Menu("File".into())),
                 false,
             ),
             (
-                entry("Zap.Window", 1),
+                entry("Text.Window", 1),
                 None,
                 Some(Submenu::Dynamic("MODELIST".into())),
                 true,

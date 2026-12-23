@@ -11,7 +11,7 @@
 # GITHUB_REF and GITHUB_REF_NAME.
 #
 #   gitea-push.sh <name> <push script> [<its arguments before the image>...]
-#   gitea-push.sh drawplus-web wimp/image/push.sh target/web
+#   gitea-push.sh rsdraw-web wimp/image/push.sh target/web
 set -euo pipefail
 
 usage() {

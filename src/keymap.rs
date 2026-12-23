@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Key bindings in the spirit of Zap's Keys file, one per line:
+//! Key bindings, one per line:
 //! `[s][c]Key  COMMAND[:COMMAND...]`, `s` = Shift, `c` = Ctrl, `|` comments.
 //!
 //! ```
@@ -38,7 +38,7 @@ pub enum Key {
     Down,
     /// Home.
     Home,
-    /// End (Copy on RISC OS keyboards).
+    /// End.
     End,
     /// Page Up.
     PageUp,
@@ -112,7 +112,7 @@ impl Stroke {
         }
     }
 
-    /// Short label as RISC OS menus show shortcuts: `^` Ctrl, `↑` Shift,
+    /// Short label as menus show shortcuts: `^` Ctrl, `↑` Shift,
     /// e.g. `F3`, `^K`, `↑^F2`.
     pub fn label(&self) -> String {
         let key = match self.key {
@@ -131,7 +131,7 @@ impl Stroke {
         usize::from(self.shift) + usize::from(self.ctrl)
     }
 
-    /// Parses Zap-style names like `F3`, `sLeft`, `cK`, `scF2`.
+    /// Parses names like `F3`, `sLeft`, `cK`, `scF2`.
     pub fn parse(token: &str) -> Option<Self> {
         let split = token.find(|c: char| c != 's' && c != 'c')?;
         let (mods, name) = token.split_at(split);

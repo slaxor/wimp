@@ -23,6 +23,7 @@
 //! | [`dialog`], [`button`], [`field`], [`filepicker`] | A box with buttons, buttons alone, a text field with a caret, Open and Save |
 //! | [`crash`] | A window offering to send a report when the program panics |
 //! | [`mod@about`] | The application's name, running version, authors and license, for an Info box and crash reports |
+//! | [`program`] | Programs on the user's computer, run in the background |
 //! | [`store`], [`filetype`], [`clipboard`], [`time`] | Files (local storage in the browser), `,xxx` filetypes, clipboard, clock |
 //!
 //! # An application
@@ -125,6 +126,8 @@
 //! `scripts/web.sh` builds the page. Several applications can share one
 //! page, wimp's `desktop/`, started from its icon bar; it asks a running
 //! one for more windows with [`View::new_window`](app::View::new_window).
+//! A [`program`] runs on the user's computer from there too, once
+//! `wimp-agent` runs on it.
 //!
 //! # Features
 //!
@@ -157,9 +160,13 @@ pub mod menu;
 pub mod menus;
 pub mod palette;
 pub mod popups;
+pub mod program;
+#[cfg(target_arch = "wasm32")]
+mod random;
 pub mod share;
 pub mod snapshot;
 pub mod store;
+mod wire;
 
 /// A clock that works in the browser too: `std::time` panics there.
 pub mod time {

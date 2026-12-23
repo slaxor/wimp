@@ -69,6 +69,7 @@
           rust
           pkgs.just
           pkgs.python3
+          pkgs.bubblewrap
         ];
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
       };
@@ -92,6 +93,20 @@
     {
       # For the applications' flakes: `wimp.lib.ciPackages pkgs`.
       lib = { inherit rustTargets ciPackages buildEnv; };
+      # Its tests need user namespaces, which Nix builds do not have.
+      packages.x86_64-linux.wimp-agent = pkgs.rustPlatform.buildRustPackage {
+        pname = "wimp-agent";
+        version = (builtins.fromTOML (builtins.readFile ./agent/Cargo.toml)).package.version;
+        src = ./.;
+        cargoLock.lockFile = ./Cargo.lock;
+        cargoBuildFlags = [ "--package=wimp-agent" ];
+        doCheck = false;
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        postInstall = ''
+          wrapProgram $out/bin/wimp-agent --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.bubblewrap ]}
+        '';
+        meta.mainProgram = "wimp-agent";
+      };
       devShells.x86_64-linux = {
         default = devShell;
         ci = pkgs.mkShell {

@@ -6,6 +6,7 @@ apps := "drawplus stich zap filer"
 test:
     cargo test --all-features
     cargo test --package wimp-relay
+    cargo test --package wimp-agent
 
 doc:
     cargo doc --all-features --no-deps --open
@@ -28,6 +29,10 @@ desktop:
     cp -r target/web target/desktop/wimp-demo
     LISTEN=127.0.0.1:8080 cargo run --package wimp-relay -- --site target/desktop
 
+# Runs programs on this computer for the pages in ~/.config/wimp/agent.
+agent *args:
+    cargo run --package wimp-agent -- {{ args }}
+
 fmt:
     cargo fmt --all
 
@@ -35,6 +40,7 @@ lint:
     cargo clippy --all-targets -- -D warnings
     cargo clippy --all-targets --all-features -- -D warnings
     cargo clippy --package wimp-relay --all-targets -- -D warnings
+    cargo clippy --package wimp-agent --all-targets -- -D warnings
 
 fix:
     cargo clippy --all-targets --all-features --fix --allow-dirty

@@ -21,6 +21,8 @@ jobs:
       - run: cargo test --all-features --locked
       - run: cargo clippy --package wimp-relay --all-targets --locked -- -D warnings
       - run: cargo test --package wimp-relay --locked
+      - run: cargo clippy --package wimp-agent --all-targets --locked -- -D warnings
+      - run: cargo test --package wimp-agent --locked
       - run: cargo clippy --target wasm32-unknown-unknown --all-targets --all-features --locked -- -D warnings
       - run: cargo zigbuild --target x86_64-pc-windows-gnu --all-features --examples --locked
       - run: cargo zigbuild --package wimp-relay --target x86_64-unknown-linux-musl --locked

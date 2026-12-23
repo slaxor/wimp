@@ -69,17 +69,7 @@ pub fn owner() -> Option<Owner> {
 
 /// A nonce for sealing.
 pub fn nonce() -> [u8; 12] {
-    random()
-}
-
-fn random<const N: usize>() -> [u8; N] {
-    let mut bytes = [0; N];
-    let crypto = web_sys::window().and_then(|w| w.crypto().ok());
-    crypto
-        .map(|c| c.get_random_values_with_u8_array(&mut bytes))
-        .expect("the browser has crypto.getRandomValues")
-        .expect("crypto.getRandomValues fills 64 bytes");
-    bytes
+    crate::random::bytes()
 }
 
 /// Notes `app`'s standing in the session (see `Standing`) on the bar's
@@ -288,7 +278,7 @@ impl Controls {
     /// Shares with a new link, or stops sharing, for every application
     /// on the page.
     fn switch(&self, start: bool) {
-        let owner = start.then(|| Owner::new(random()));
+        let owner = start.then(|| Owner::new(crate::random::bytes()));
         let kept = local_storage().map(|storage| match &owner {
             Some(owner) => storage.set_item(OWNER, &owner.to_text()),
             None => storage.remove_item(OWNER),

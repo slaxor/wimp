@@ -42,6 +42,8 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 
+use crate::wire::{Reader, put_len, put_str};
+
 /// Bytes of the owner's secret and of the key.
 const KEY_LEN: usize = 32;
 /// Bytes of the nonce in front of each sealed message.
@@ -566,41 +568,11 @@ impl Message {
             },
             _ => return None,
         };
-        r.0.is_empty().then_some(message)
+        r.is_done().then_some(message)
     }
 }
 
-/// Reads a message front to back.
-struct Reader<'a>(&'a [u8]);
-
 impl Reader<'_> {
-    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
-        let (head, tail) = self.0.split_first_chunk::<N>()?;
-        self.0 = tail;
-        Some(*head)
-    }
-
-    fn rest(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.0).to_vec()
-    }
-
-    fn byte(&mut self) -> Option<u8> {
-        Some(self.take::<1>()?[0])
-    }
-
-    fn string(&mut self) -> Option<String> {
-        let len = usize::try_from(u32::from_be_bytes(self.take()?)).ok()?;
-        let (text, tail) = self.0.split_at_checked(len)?;
-        self.0 = tail;
-        String::from_utf8(text.to_vec()).ok()
-    }
-
-    /// A count, then that many of what `item` reads.
-    fn list<T>(&mut self, item: impl Fn(&mut Self) -> Option<T>) -> Option<Vec<T>> {
-        let len = u32::from_be_bytes(self.take()?);
-        (0..len).map(|_| item(self)).collect()
-    }
-
     fn grant(&mut self) -> Option<Grant> {
         Some(Grant {
             dir: self.string()?,
@@ -623,16 +595,6 @@ impl Reader<'_> {
             },
         })
     }
-}
-
-fn put_len(out: &mut Vec<u8>, len: usize) {
-    let len = u32::try_from(len).expect("fewer than 4 Gi items in a message");
-    out.extend(len.to_be_bytes());
-}
-
-fn put_str(out: &mut Vec<u8>, text: &str) {
-    put_len(out, text.len());
-    out.extend(text.as_bytes());
 }
 
 fn put_grant(out: &mut Vec<u8>, grant: &Grant) {

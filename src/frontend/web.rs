@@ -31,6 +31,8 @@ use winit::event_loop::{EventLoop, EventLoopProxy};
 use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys, WindowExtWebSys};
 use winit::window::{Window, WindowAttributes};
 
+#[path = "web_programs.rs"]
+mod programs;
 #[path = "web_share.rs"]
 mod share;
 
@@ -546,8 +548,8 @@ fn set_z(canvas: &HtmlElement, z: i32) {
     }
 }
 
-/// The bar first on the page: upload field, status line and the mounts
-/// form.
+/// The bar first on the page: upload field, status line and the forms
+/// for mounts and programs.
 /// Another application on the same page only adds its crash reports.
 fn add_bar() -> Result<(), JsValue> {
     let document = document().ok_or("no document")?;
@@ -565,6 +567,7 @@ fn add_bar() -> Result<(), JsValue> {
     add_uploads(&document, &bar, &status)?;
     bar.append_with_node_1(&status)?;
     add_mounts_form(&document, &bar, &status)?;
+    programs::add_form(&document, &bar, &status)?;
     share::add_share(&document, &bar)?;
     for file in crate::crash::pending() {
         add_crash_report(&document, &bar, file)?;

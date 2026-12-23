@@ -6,7 +6,7 @@ license = "GPL-3.0-only"
 description = "RISC OS look-and-feel toolkit: window furniture, menus, bitmap fonts, software rendering"
 
 [workspace]
-members = ["relay"]
+members = ["relay", "agent"]
 
 [dependencies]
 aes-gcm = { version = "0.11.1", default-features = false, features = [

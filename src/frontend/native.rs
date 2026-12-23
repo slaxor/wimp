@@ -16,6 +16,7 @@ use winit::window::{Window, WindowAttributes};
 
 use super::session::Place;
 use super::{Role, Wake};
+use crate::canvas::Rect;
 use crate::clipboard::{Clipboard, Memory};
 
 /// Whether the application runs on after its last window closed.
@@ -204,6 +205,39 @@ pub fn named(attrs: WindowAttributes, app: &str) -> WindowAttributes {
 )))]
 pub fn named(attrs: WindowAttributes, _app: &str) -> WindowAttributes {
     attrs
+}
+
+/// A menu's window: under X11 one the window manager leaves alone, so
+/// it goes where it is put and takes no focus.
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+pub fn menu_attributes(attrs: WindowAttributes) -> WindowAttributes {
+    use winit::platform::x11::{WindowAttributesExtX11, WindowType};
+    attrs
+        .with_override_redirect(true)
+        .with_x11_window_type(vec![WindowType::PopupMenu])
+}
+
+#[cfg(not(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+)))]
+pub fn menu_attributes(attrs: WindowAttributes) -> WindowAttributes {
+    attrs.with_window_level(winit::window::WindowLevel::AlwaysOnTop)
+}
+
+/// The screen `window` is on, in physical pixels.
+pub fn screen(window: &Window) -> Option<Rect> {
+    let monitor = window.current_monitor()?;
+    let (at, size) = (monitor.position(), monitor.size());
+    Some(Rect::new(
+        at.x,
+        at.y,
+        i32::try_from(size.width).ok()?,
+        i32::try_from(size.height).ok()?,
+    ))
 }
 
 struct SystemClipboard(arboard::Clipboard);

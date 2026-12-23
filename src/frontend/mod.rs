@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::{env, io};
 
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
@@ -280,6 +280,26 @@ fn create_window(
         .with_inner_size(LogicalSize::new(size.0, size.1))
         .with_min_inner_size(LogicalSize::new(MIN_SIZE.0, MIN_SIZE.1));
     let window = Rc::new(event_loop.create_window(attrs)?);
+    let context = softbuffer::Context::new(Rc::clone(&window))?;
+    let surface = Surface::new(&context, Rc::clone(&window))?;
+    Ok((window, surface))
+}
+
+/// A window for a menu, `size` big at `at` on the screen, both in
+/// physical pixels.
+fn create_menu_window(
+    event_loop: &ActiveEventLoop,
+    at: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+) -> Result<(Rc<Window>, Surface), Box<dyn Error>> {
+    let attrs = platform::menu_attributes(Window::default_attributes())
+        .with_title("Menu")
+        .with_decorations(false)
+        .with_resizable(false)
+        .with_inner_size(size)
+        .with_position(at);
+    let window = Rc::new(event_loop.create_window(attrs)?);
+    window.set_outer_position(at);
     let context = softbuffer::Context::new(Rc::clone(&window))?;
     let surface = Surface::new(&context, Rc::clone(&window))?;
     Ok((window, surface))

@@ -4,6 +4,7 @@
 //! the browser they are also kept across reloads and shared (see
 //! `shared`).
 
+mod menus;
 mod shared;
 
 use std::error::Error;
@@ -124,6 +125,8 @@ pub(super) struct Windows<V> {
     due: Option<Instant>,
     /// The shared session, if there is one.
     shared: shared::Shared,
+    /// The menus open, if any.
+    menus: Option<menus::Menus>,
     /// Whether the event loop runs: windows can be opened.
     started: bool,
     /// What ended the program early, if anything did.
@@ -147,6 +150,7 @@ impl<V: View> Windows<V> {
             restore: None,
             due: None,
             shared: shared::Shared::default(),
+            menus: None,
             started: false,
             error: None,
         }
@@ -228,6 +232,10 @@ impl<V: View> Windows<V> {
                 self.replace(event_loop, i, *view);
                 Ok(())
             }
+            Action::Menu(root) => {
+                self.open_menu(event_loop, i, &root);
+                Ok(())
+            }
         };
         if let Err(e) = result
             && let Some(win) = self.wins.get_mut(i)
@@ -241,6 +249,7 @@ impl<V: View> Windows<V> {
     /// Window `i` shows `view` from now on, which learns its size and
     /// whether it has the focus.
     fn replace(&mut self, event_loop: &ActiveEventLoop, i: usize, view: V) {
+        self.forget_menus(self.wins[i].number);
         let win = &mut self.wins[i];
         win.view = view;
         win.size = (0, 0);
@@ -254,6 +263,7 @@ impl<V: View> Windows<V> {
     /// Takes window `i` off the screen. The application ends with its
     /// last window, unless it runs on without (in the browser).
     fn close(&mut self, event_loop: &ActiveEventLoop, i: usize) {
+        self.forget_menus(self.wins[i].number);
         let closed = self.wins.remove(i);
         platform::remove(&closed.window);
         if self.wins.is_empty() {
@@ -524,6 +534,9 @@ impl<V: View> Windows<V> {
     /// Button `button` of window `i` came up: a drag of the window or its
     /// size ends, or a drag of the view's drops, maybe elsewhere.
     fn release(&mut self, event_loop: &ActiveEventLoop, i: usize, button: Button) {
+        if self.menu_release() {
+            return;
+        }
         let win = &mut self.wins[i];
         let id = win.window.id();
         let dragging = win.resizing.is_none() && win.moving.is_none();
@@ -564,7 +577,9 @@ impl<V: View> Windows<V> {
             match step {
                 Pointing::Move(x, y) => {
                     let input = self.wins[i].pointer_at(PhysicalPosition::new(x, y));
-                    self.handle(event_loop, i, input);
+                    if !self.menu_motion(event_loop, i) {
+                        self.handle(event_loop, i, input);
+                    }
                 }
                 Pointing::Press(button) => self.press(event_loop, i, button),
                 Pointing::Release(button) => self.release(event_loop, i, button),
@@ -591,6 +606,10 @@ impl<V: View> Windows<V> {
 
     fn press(&mut self, event_loop: &ActiveEventLoop, i: usize, button: Button) {
         platform::raise(&self.wins[i].window);
+        self.raise_menus();
+        if self.menu_press(event_loop, i, button) {
+            return;
+        }
         let (id, (x, y)) = (self.wins[i].window.id(), self.wins[i].cursor);
         let click = Click::after(self.last_click.as_ref(), id, (x, y), button);
         let count = click.count;
@@ -610,8 +629,16 @@ impl<V: View> Windows<V> {
         let win = &mut self.wins[i];
         let action = win.fit();
         let view = &win.view;
+        let over = self
+            .menus
+            .as_ref()
+            .and_then(|m| m.overlay(win.number))
+            .zip(view.menus());
         if let Err(e) = present(&win.window, &mut win.surface, win.scale, |canvas| {
             view.draw(canvas);
+            if let Some((popups, ctx)) = over {
+                popups.draw(canvas, ctx.font);
+            }
         }) {
             return self.fail(event_loop, e);
         }
@@ -709,6 +736,9 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if let Some(level) = self.menu_level(id) {
+            return self.menu_window_event(event_loop, level, event);
+        }
         let Some(i) = self.index(id) else {
             return;
         };
@@ -731,7 +761,13 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
                 let action = win.view.modifiers(shift, ctrl);
                 return self.apply(event_loop, i, action);
             }
-            WindowEvent::CursorMoved { position, .. } => win.pointer_at(position),
+            WindowEvent::CursorMoved { position, .. } => {
+                let input = win.pointer_at(position);
+                if self.menu_motion(event_loop, i) {
+                    return;
+                }
+                input
+            }
             WindowEvent::MouseInput { state, button, .. } => {
                 let Some(button) = map_button(button) else {
                     return;
@@ -759,6 +795,10 @@ impl<V: View> ApplicationHandler<Wake> for Windows<V> {
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 for input in map_key(&event, self.mods) {
+                    if self.menus.is_some() && input == Input::Key(Stroke::plain(Key::Escape)) {
+                        self.close_menus(event_loop);
+                        continue;
+                    }
                     if let Some(i) = self.index(id) {
                         self.handle(event_loop, i, input);
                     }

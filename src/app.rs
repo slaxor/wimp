@@ -39,7 +39,9 @@ use std::fmt;
 use std::path::Path;
 
 use crate::canvas::Canvas;
+use crate::command::Call;
 use crate::input::Input;
+use crate::popups::MenuContext;
 
 /// What happens after a view handled an input.
 pub enum Action<V> {
@@ -66,6 +68,10 @@ pub enum Action<V> {
     /// Show this view in this window instead: e.g. a file opened from a
     /// window that is still new and empty, which would only be in the way.
     Replace(Box<V>),
+    /// Open the menu of this name from [`View::menus`] at the pointer.
+    /// The frontend runs it: free of the window, where the platform can
+    /// place windows, else over it.
+    Menu(String),
 }
 
 impl<V> Action<V> {
@@ -106,6 +112,7 @@ impl<V> Action<V> {
             Action::NextWindow => "NextWindow",
             Action::Open(_) => "Open",
             Action::Replace(_) => "Replace",
+            Action::Menu(_) => "Menu",
         }
     }
 }
@@ -128,6 +135,7 @@ impl<V> fmt::Debug for Action<V> {
         match self {
             Action::Open(_) => write!(f, "Open(..)"),
             Action::Replace(_) => write!(f, "Replace(..)"),
+            Action::Menu(root) => write!(f, "Menu({root:?})"),
             other => write!(f, "{}", other.name()),
         }
     }
@@ -203,6 +211,26 @@ pub trait View: Sized {
     /// `total`, in the browser: large files go to a mount in
     /// parts. Nothing happens unless the view shows directories.
     fn uploading(&mut self, _path: &Path, _done: u64, _total: u64) -> Action<Self> {
+        Action::None
+    }
+
+    /// The menus [`Action::Menu`] opens: the menus file, the font, and
+    /// the view as [`crate::popups::MenuHost`]. The bounds given are the
+    /// window's; the frontend widens them where menus float free of it.
+    /// None, the default: no menus.
+    fn menus(&self) -> Option<MenuContext<'_>> {
+        None
+    }
+
+    /// An entry of this window's menus was chosen: run `calls`.
+    fn menu_chosen(&mut self, _calls: &[Call]) -> Action<Self> {
+        Action::None
+    }
+
+    /// What the menu entry under the pointer does, or None when the
+    /// pointer is on no entry, for the window to show like RISC OS
+    /// interactive help.
+    fn menu_help(&mut self, _help: Option<String>) -> Action<Self> {
         Action::None
     }
 

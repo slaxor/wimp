@@ -39,6 +39,7 @@ pub use store::{borrow, borrowed, granted, lend, lent_mounts, take_asks};
 
 use super::session::Place;
 use super::{Wake, keys};
+use crate::canvas::Rect;
 use crate::clipboard::Clipboard;
 use crate::input::Input;
 use crate::keymap::Stroke;
@@ -177,6 +178,24 @@ pub fn report(message: &str) {
 
 pub fn named(attrs: WindowAttributes, _app: &str) -> WindowAttributes {
     attrs.with_append(true)
+}
+
+/// A menu's canvas: on the page, and the keyboard stays where it was.
+pub fn menu_attributes(attrs: WindowAttributes) -> WindowAttributes {
+    attrs.with_append(true).with_focusable(false)
+}
+
+/// The page's visible area, in physical pixels.
+pub fn screen(_window: &Window) -> Option<Rect> {
+    let page = web_sys::window()?;
+    let ratio = page.device_pixel_ratio();
+    let size = |v: Result<JsValue, JsValue>| v.ok()?.as_f64().map(|css| (css * ratio) as i32);
+    Some(Rect::new(
+        0,
+        0,
+        size(page.inner_width())?,
+        size(page.inner_height())?,
+    ))
 }
 
 /// Cascades a new window from the top left, below the bar, counting the

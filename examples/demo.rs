@@ -33,10 +33,10 @@ use wimp::font::Font;
 use wimp::frontend;
 use wimp::furniture::{self, Extent, Furniture, Layout, Part};
 use wimp::input::{Button, Input};
-use wimp::keymap::{Key, Keymap, Stroke};
+use wimp::keymap::{Keymap, Stroke};
 use wimp::menus::{Entry, MenuDef, MenuSet};
 use wimp::palette::{BLACK, GREY1, GREY4, WHITE, WIMP};
-use wimp::popups::{MenuContext, MenuEvent, MenuHost, Popups};
+use wimp::popups::{MenuContext, MenuHost};
 use wimp::snapshot::Document;
 use wimp::store;
 
@@ -170,7 +170,8 @@ struct Demo {
     focused: bool,
     field: TextField,
     message: Option<String>,
-    popups: Popups,
+    /// What the menu entry under the pointer does.
+    menu_help: Option<String>,
     picker: Option<(FilePicker, Purpose)>,
     asking: Option<Dialog<Closing>>,
 }
@@ -208,7 +209,7 @@ impl Demo {
             focused: false,
             field: TextField::default(),
             message: None,
-            popups: Popups::default(),
+            menu_help: None,
             picker: None,
             asking: None,
         }
@@ -271,9 +272,6 @@ impl Demo {
             }
             Input::CloseRequest => self.close(),
             Input::Press { x, y, button } => self.press(x, y, button),
-            Input::Motion { x, y } if self.popups.is_open() => {
-                self.with_menus(|popups, ctx| popups.motion(x, y, ctx))
-            }
             Input::Wheel(lines) => self.scroll(lines),
             Input::Char(c) => {
                 self.field.insert(c);
@@ -289,10 +287,6 @@ impl Demo {
     }
 
     fn key(&mut self, stroke: Stroke) -> Action<Demo> {
-        if self.popups.is_open() && stroke == Stroke::plain(Key::Escape) {
-            self.popups.close();
-            return Action::Redraw;
-        }
         if self.field.key(stroke) {
             return Action::Redraw;
         }
@@ -303,11 +297,8 @@ impl Demo {
     }
 
     fn press(&mut self, x: i32, y: i32, button: Button) -> Action<Demo> {
-        if self.popups.is_open() {
-            return self.with_menus(|popups, ctx| popups.press(x, y, button, ctx));
-        }
         if button == Button::Menu {
-            return self.with_menus(|popups, ctx| popups.open("Demo", x, y, ctx));
+            return Action::Menu("Demo".into());
         }
         match self.layout.hit(x, y) {
             Some(Part::Back) => Action::Back,
@@ -332,38 +323,6 @@ impl Demo {
         match self.swatch_at(x, y) {
             Some(colour) => self.run(&[Call::new("INK").with(colour as i64)]),
             None => Action::None,
-        }
-    }
-
-    /// Runs the popups with a menu context, then acts on what they report.
-    fn with_menus(
-        &mut self,
-        act: impl FnOnce(&mut Popups, &MenuContext) -> MenuEvent,
-    ) -> Action<Demo> {
-        let mut popups = std::mem::take(&mut self.popups);
-        let kit = Rc::clone(&self.kit);
-        let event = act(&mut popups, &self.menu_context(&kit));
-        let action = match event {
-            MenuEvent::None => Action::None,
-            MenuEvent::Redraw => Action::Redraw,
-            MenuEvent::Run { calls, keep_open } => {
-                let action = Action::Redraw.and(self.run(&calls));
-                if keep_open {
-                    popups.refresh(&self.menu_context(&kit));
-                }
-                action
-            }
-        };
-        self.popups = popups;
-        action
-    }
-
-    fn menu_context<'a>(&'a self, kit: &'a Kit) -> MenuContext<'a> {
-        MenuContext {
-            menus: &kit.menus,
-            host: self,
-            font: &kit.font,
-            bounds: self.window(),
         }
     }
 
@@ -472,7 +431,6 @@ impl Demo {
     }
 
     fn pick_file(&mut self, picker: FilePicker, purpose: Purpose) -> Action<Demo> {
-        self.popups.close();
         self.picker = Some((picker, purpose));
         Action::Redraw
     }
@@ -514,7 +472,6 @@ impl Demo {
             return Action::Close;
         }
         let name = self.title();
-        self.popups.close();
         self.asking = Some(
             Dialog::new(&name, "Save the lines before closing?")
                 .button("Discard", Closing::Discard)
@@ -638,13 +595,14 @@ impl Demo {
         let r = self.status_rect();
         canvas.fill(r, GREY1);
         canvas.fill(Rect::new(r.x, r.y, r.w, 1), GREY4);
-        let kit = Rc::clone(&self.kit);
         let text = self
-            .popups
-            .hover_help(&self.menu_context(&kit))
+            .menu_help
+            .clone()
             .or_else(|| self.message.clone())
             .unwrap_or_else(|| format!("{} lines", self.lines.len()));
-        kit.font.draw_str(canvas, r.x + PAD, r.y + 3, &text, BLACK);
+        self.kit
+            .font
+            .draw_str(canvas, r.x + PAD, r.y + 3, &text, BLACK);
     }
 }
 
@@ -676,7 +634,6 @@ impl View for Demo {
         if let Some(dialog) = &self.asking {
             dialog.draw(canvas, self.window(), &self.kit.font);
         }
-        self.popups.draw(canvas, &self.kit.font);
     }
 
     fn title(&self) -> String {
@@ -693,6 +650,24 @@ impl View for Demo {
 
     fn report(&mut self, message: String) {
         self.message = Some(message);
+    }
+
+    fn menus(&self) -> Option<MenuContext<'_>> {
+        Some(MenuContext {
+            menus: &self.kit.menus,
+            host: self,
+            font: &self.kit.font,
+            bounds: self.window(),
+        })
+    }
+
+    fn menu_chosen(&mut self, calls: &[Call]) -> Action<Demo> {
+        self.run(calls)
+    }
+
+    fn menu_help(&mut self, help: Option<String>) -> Action<Demo> {
+        self.menu_help = help;
+        Action::Redraw
     }
 
     fn new_window(&mut self) -> Option<Demo> {

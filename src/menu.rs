@@ -67,6 +67,7 @@ pub struct Menu {
 }
 
 /// A menu on screen with its geometry and the entry under the pointer.
+#[derive(Clone, Debug)]
 pub struct Open {
     /// What is shown.
     pub menu: Menu,
@@ -98,6 +99,39 @@ impl Open {
             frame: Rect::new(x, y, w, h),
             items,
             highlight: None,
+        }
+    }
+
+    /// Moves the menu by (`dx`, `dy`).
+    pub fn shift(&mut self, dx: i32, dy: i32) {
+        self.frame.x += dx;
+        self.frame.y += dy;
+        for r in &mut self.items {
+            r.x += dx;
+            r.y += dy;
+        }
+    }
+
+    /// Whether (`x`, `y`) is on the title bar.
+    pub fn on_title(&self, x: i32, y: i32) -> bool {
+        self.frame.contains(x, y) && y < self.frame.y + TOOL
+    }
+
+    /// The close box a torn-off menu shows at the right of its title bar.
+    pub fn close_box(&self) -> Rect {
+        let f = self.frame;
+        Rect::new(f.right() - TOOL, f.y, TOOL, TOOL)
+    }
+
+    /// Draws the close box of a torn-off menu: a cross in a square.
+    pub fn draw_close_box(&self, canvas: &mut Canvas) {
+        let r = self.close_box();
+        canvas.fill(r, GREY2);
+        canvas.frame(r, BLACK);
+        let inner = r.inset(r.w / 4);
+        for d in 0..inner.w {
+            canvas.fill(Rect::new(inner.x + d, inner.y + d, 2, 2), BLACK);
+            canvas.fill(Rect::new(inner.right() - 2 - d, inner.y + d, 2, 2), BLACK);
         }
     }
 
@@ -242,6 +276,21 @@ mod tests {
             assert_eq!(m.in_arrow(0, x), want, "x offset {}", x - r.x);
         }
         assert!(!m.in_arrow(9, r.right() - 2), "no such entry");
+    }
+
+    #[test]
+    fn shifted_menus_hit_where_they_went() {
+        let font = Font::spleen();
+        let mut m = Open::new(sample(), 100, 100, Rect::new(0, 0, 1000, 1000), &font);
+        let (x, y) = (m.items[2].x + 5, m.items[2].y + 5);
+        m.shift(40, -20);
+        let cases = [((x, y), None), ((x + 40, y - 20), Some(2))];
+        for ((x, y), want) in cases {
+            assert_eq!(m.hit(x, y), want, "({x},{y})");
+        }
+        let title = (m.frame.x + 5, m.frame.y + 2);
+        assert!(m.on_title(title.0, title.1));
+        assert!(!m.on_title(x + 40, y - 20), "entries are no title");
     }
 
     #[test]

@@ -94,9 +94,12 @@ pub enum MenuEvent {
     Run {
         /// What the chosen entry runs.
         calls: Vec<Call>,
-        /// Whether the menus are still open (Adjust).
+        /// Whether the menus are still open (Adjust, or torn off).
         keep_open: bool,
     },
+    /// The press was not on the torn-off menus, which stay open: it is
+    /// for whatever is under the pointer.
+    Outside,
 }
 
 struct Level {
@@ -105,11 +108,22 @@ struct Level {
     parent_item: Option<usize>,
 }
 
-/// Menus currently on screen, the root menu first.
+/// A menu held by its title bar, and where the pointer was.
+struct Grab {
+    level: usize,
+    x: i32,
+    y: i32,
+}
+
+/// Menus currently on screen, the root menu first. Dragged by a title
+/// bar, they are torn off: they stay open after a choice, until their
+/// close box or Escape, and let presses elsewhere through.
 #[derive(Default)]
 pub struct Popups {
     levels: Vec<Level>,
     root: String,
+    torn: bool,
+    grab: Option<Grab>,
 }
 
 impl Popups {
@@ -123,14 +137,40 @@ impl Popups {
         self.levels.iter().map(|l| &l.open)
     }
 
+    /// Whether the menus were torn off.
+    pub fn is_torn(&self) -> bool {
+        self.torn
+    }
+
+    /// Whether a menu is being dragged by its title bar.
+    pub fn is_dragging(&self) -> bool {
+        self.grab.is_some()
+    }
+
     /// Closes all menus.
     pub fn close(&mut self) {
         self.levels.clear();
+        self.torn = false;
+        self.grab = None;
     }
 
     /// Draws the open menus.
     pub fn draw(&self, canvas: &mut Canvas, font: &Font) {
-        self.levels.iter().for_each(|l| l.open.draw(canvas, font));
+        (0..self.levels.len()).for_each(|level| self.draw_level(level, canvas, font, (0, 0)));
+    }
+
+    /// Draws the menu `level` with `origin` as the canvas's top left: a
+    /// menu in a window of its own draws at its frame's corner.
+    pub fn draw_level(&self, level: usize, canvas: &mut Canvas, font: &Font, origin: (i32, i32)) {
+        let Some(l) = self.levels.get(level) else {
+            return;
+        };
+        let mut open = l.open.clone();
+        open.shift(-origin.0, -origin.1);
+        open.draw(canvas, font);
+        if self.torn {
+            open.draw_close_box(canvas);
+        }
     }
 
     /// Opens the menu `root` at the pointer, closing any others.
@@ -139,6 +179,8 @@ impl Popups {
             return MenuEvent::None;
         };
         self.root = root.into();
+        self.torn = false;
+        self.grab = None;
         self.levels = vec![Level {
             open: Open::new(menu, x, y, ctx.bounds, ctx.font),
             source: Submenu::Menu(root.into()),
@@ -147,12 +189,25 @@ impl Popups {
         MenuEvent::Redraw
     }
 
-    /// A press while menus are open: runs an entry, opens a submenu, or
-    /// closes the menus when outside (Menu outside reopens the root there).
+    /// A press while menus are open: runs an entry, opens a submenu,
+    /// takes a menu by its title bar, or closes the menus when outside
+    /// (Menu outside reopens the root there). Torn-off menus close by
+    /// their close box and let presses outside through.
     pub fn press(&mut self, x: i32, y: i32, button: Button, ctx: &MenuContext) -> MenuEvent {
+        if let Some(level) = self.title_at(x, y) {
+            if self.torn && self.levels[level].open.close_box().contains(x, y) {
+                self.close();
+                return MenuEvent::Redraw;
+            }
+            self.grab = Some(Grab { level, x, y });
+            return MenuEvent::None;
+        }
         let Some((level, item)) = self.hit(x, y) else {
             if self.covers(x, y) {
                 return MenuEvent::None;
+            }
+            if self.torn {
+                return MenuEvent::Outside;
             }
             self.close();
             return match button {
@@ -170,7 +225,7 @@ impl Popups {
         };
         match entry.command.clone() {
             Some(calls) => {
-                let keep_open = button == Button::Adjust;
+                let keep_open = button == Button::Adjust || self.torn;
                 if !keep_open {
                     self.close();
                 }
@@ -181,9 +236,14 @@ impl Popups {
         }
     }
 
-    /// Pointer motion: highlights entries and cascades submenus when the
-    /// pointer moves over an entry's arrow.
+    /// Pointer motion: drags a menu held by its title bar, with its
+    /// submenus; else highlights entries and cascades submenus when the
+    /// pointer moves over an entry's arrow. Torn-off menus keep their
+    /// submenus when the pointer moves on to other entries.
     pub fn motion(&mut self, x: i32, y: i32, ctx: &MenuContext) -> MenuEvent {
+        if self.grab.is_some() {
+            return self.drag(x, y, ctx.bounds);
+        }
         let before = self.state();
         if let Some((level, item)) = self.hit(x, y) {
             self.levels[level].open.highlight = Some(item);
@@ -191,7 +251,7 @@ impl Popups {
                 .levels
                 .get(level + 1)
                 .is_some_and(|l| l.parent_item == Some(item));
-            if !opened_here {
+            if !opened_here && !self.torn {
                 self.levels.truncate(level + 1);
             }
             let open = &self.levels[level].open;
@@ -204,6 +264,34 @@ impl Popups {
         } else {
             MenuEvent::Redraw
         }
+    }
+
+    /// The pointer was let go: a dragged menu stays where it is.
+    pub fn release(&mut self) {
+        self.grab = None;
+    }
+
+    /// Moves the held menu and its submenus with the pointer, the held
+    /// one kept inside `bounds`; they are torn off from now on.
+    fn drag(&mut self, x: i32, y: i32, bounds: Rect) -> MenuEvent {
+        let Some(grab) = &mut self.grab else {
+            return MenuEvent::None;
+        };
+        let frame = self.levels[grab.level].open.frame;
+        let to_x = (frame.x + x - grab.x).clamp(bounds.x, (bounds.right() - frame.w).max(bounds.x));
+        let to_y =
+            (frame.y + y - grab.y).clamp(bounds.y, (bounds.bottom() - frame.h).max(bounds.y));
+        let (dx, dy) = (to_x - frame.x, to_y - frame.y);
+        grab.x += dx;
+        grab.y += dy;
+        if (dx, dy) == (0, 0) {
+            return MenuEvent::None;
+        }
+        self.torn = true;
+        for l in &mut self.levels[grab.level..] {
+            l.open.shift(dx, dy);
+        }
+        MenuEvent::Redraw
     }
 
     /// Rebuilds the open menus in place, e.g. after an Adjust click
@@ -270,6 +358,11 @@ impl Popups {
             .enumerate()
             .rev()
             .find_map(|(i, l)| l.open.hit(x, y).map(|item| (i, item)))
+    }
+
+    /// The innermost menu whose title bar is under (`x`, `y`).
+    fn title_at(&self, x: i32, y: i32) -> Option<usize> {
+        self.levels.iter().rposition(|l| l.open.on_title(x, y))
     }
 
     fn covers(&self, x: i32, y: i32) -> bool {
@@ -541,6 +634,77 @@ mod tests {
             let help = f.with(|p, ctx| p.hover_help(ctx));
             assert_eq!(help.as_deref(), Some(want), "{label}");
         }
+    }
+
+    /// The root menu dragged by its title bar by (`dx`, `dy`).
+    fn drag_root(f: &mut Fixture, dx: i32, dy: i32) -> MenuEvent {
+        let frame = f.popups.levels[0].open.frame;
+        let (x, y) = (frame.x + 4, frame.y + 4);
+        assert_eq!(f.press((x, y), Button::Select), MenuEvent::None);
+        let moved = f.hover((x + dx, y + dy));
+        f.popups.release();
+        moved
+    }
+
+    #[test]
+    fn dragging_a_title_moves_the_menus_and_tears_them_off() {
+        let mut f = Fixture::new();
+        let misc = f.arrow(0, "Misc");
+        f.hover(misc);
+        let before: Vec<Rect> = f.popups.shown().map(|o| o.frame).collect();
+        assert_eq!(drag_root(&mut f, 30, 40), MenuEvent::Redraw);
+        let after: Vec<Rect> = f.popups.shown().map(|o| o.frame).collect();
+        let moved: Vec<Rect> = before
+            .iter()
+            .map(|r| Rect::new(r.x + 30, r.y + 40, r.w, r.h))
+            .collect();
+        assert_eq!(after, moved, "submenus come along");
+        assert!(f.popups.is_torn() && !f.popups.is_dragging());
+    }
+
+    #[test]
+    fn drags_stop_at_the_bounds() {
+        let mut f = Fixture::new();
+        drag_root(&mut f, -5000, 5000);
+        let frame = f.popups.levels[0].open.frame;
+        assert_eq!((frame.x, frame.bottom()), (0, 800));
+    }
+
+    #[test]
+    fn torn_menus_stay_open_let_presses_through_and_close_by_their_box() {
+        let mut f = Fixture::new();
+        drag_root(&mut f, 10, 10);
+        let quit = f.centre(0, "Quit");
+        let want = MenuEvent::Run {
+            calls: calls("QUIT"),
+            keep_open: true,
+        };
+        assert_eq!(f.press(quit, Button::Select), want);
+        assert_eq!(f.press((5, 700), Button::Select), MenuEvent::Outside);
+        assert!(f.popups.is_open());
+        let close = f.popups.levels[0].open.close_box();
+        assert_eq!(
+            f.press((close.x + 2, close.y + 2), Button::Select),
+            MenuEvent::Redraw
+        );
+        assert!(!f.popups.is_open() && !f.popups.is_torn());
+    }
+
+    #[test]
+    fn torn_menus_keep_submenus_while_the_pointer_moves_on() {
+        let mut f = Fixture::new();
+        let misc = f.arrow(0, "Misc");
+        f.hover(misc);
+        drag_root(&mut f, 10, 10);
+        let quit = f.centre(0, "Quit");
+        f.hover(quit);
+        assert_eq!(f.popups.levels.len(), 2);
+        let edit = f.arrow(0, "Edit");
+        f.hover(edit);
+        assert_eq!(
+            f.popups.levels[1].open.menu.title, "Edit",
+            "arrows still cascade"
+        );
     }
 
     #[test]

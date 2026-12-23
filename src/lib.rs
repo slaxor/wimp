@@ -154,6 +154,7 @@ pub mod font;
 #[cfg(feature = "winit")]
 pub mod frontend;
 pub mod furniture;
+pub mod icons;
 pub mod input;
 pub mod keymap;
 pub mod menu;

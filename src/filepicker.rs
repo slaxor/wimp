@@ -9,7 +9,10 @@
 //! empty field goes to the parent. Saving over an existing file needs a second OK.
 //! Names show without their `,xxx` filetype suffix, as on RISC OS; a file
 //! chosen by such a name keeps it, and a save picker with a filetype gives
-//! the chosen name that type's suffix.
+//! the chosen name that type's suffix. Each name has its icon
+//! ([`crate::icons`]). A picker for some kinds of file only
+//! ([`FilePicker::only`], and [`FilePicker::typed`] for its type) lists
+//! the others once the user ticks All files in its title bar.
 //!
 //! The picker is drawn over the window and gets its input until it reports
 //! [`PickEvent::Chosen`] or [`PickEvent::Cancelled`]:
@@ -38,15 +41,18 @@ use std::path::{Path, PathBuf};
 use crate::button;
 use crate::canvas::{Canvas, Rect};
 use crate::field::TextField;
-use crate::filetype;
+use crate::filetype::{self, Kind};
 use crate::font::Font;
+use crate::icons;
 use crate::input::{Button, Input};
 use crate::keymap::{Key, Stroke};
-use crate::palette::{BLACK, CREAM, DARK_BLUE, GREY1, GREY2, GREY4, RED, WHITE};
+use crate::palette::{BLACK, CREAM, DARK_BLUE, GREY1, GREY4, RED, WHITE};
 use crate::store::{self, Entry as Item};
 
 const PARENT: &str = "^";
 const PAD: i32 = 4;
+const ICON: i32 = 16;
+const ALL_FILES: &str = "All files";
 
 /// Whether the picker opens an existing file or names one to save.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +88,9 @@ pub struct FilePicker {
     note: Option<String>,
     overwrite: Option<PathBuf>,
     filetype: Option<u16>,
+    /// The kinds of file listed; all when empty, or when `all`.
+    only: Vec<Kind>,
+    all: bool,
 }
 
 /// Where the parts of the picker are.
@@ -93,6 +102,8 @@ struct Geometry {
     field: Rect,
     ok: Rect,
     cancel: Rect,
+    /// The All files switch, where the picker lists some kinds only.
+    all: Option<Rect>,
 }
 
 impl FilePicker {
@@ -109,6 +120,8 @@ impl FilePicker {
             note: None,
             overwrite: None,
             filetype: None,
+            only: Vec::new(),
+            all: false,
         };
         p.enter(dir);
         p
@@ -135,7 +148,23 @@ impl FilePicker {
         if self.name.is_empty() {
             self.name.set(untitled);
         }
+        if self.only.is_empty() {
+            self = self.only(&[Kind::Type(filetype)]);
+        }
         self
+    }
+
+    /// Lists directories and files of `kinds` only, until the user
+    /// switches to All files.
+    pub fn only(mut self, kinds: &[Kind]) -> FilePicker {
+        self.only = kinds.to_vec();
+        self.enter(&self.dir.clone());
+        self
+    }
+
+    /// Whether the picker lists the file `name`.
+    fn lists(&self, name: &str) -> bool {
+        self.all || self.only.is_empty() || self.only.iter().any(|k| k.matches(name))
     }
 
     /// Whether this picker opens or saves.
@@ -164,7 +193,8 @@ impl FilePicker {
     fn enter(&mut self, dir: &Path) {
         self.wanted = dir.to_path_buf();
         match list(dir) {
-            Ok(items) => {
+            Ok(mut items) => {
+                items.retain(|i| i.dir || self.lists(&i.name));
                 self.dir = dir.to_path_buf();
                 self.items = items;
                 if self.dir.parent().is_some() {
@@ -231,6 +261,11 @@ impl FilePicker {
         }
         if g.cancel.contains(x, y) {
             return PickEvent::Cancelled;
+        }
+        if g.all.is_some_and(|r| r.contains(x, y)) {
+            self.all = !self.all;
+            self.enter(&self.dir.clone());
+            return PickEvent::Redraw;
         }
         if g.list.contains(x, y) && button != Button::Menu {
             let i = self.top + ((y - g.list.y - 2) / g.row) as usize;
@@ -349,6 +384,9 @@ impl FilePicker {
         let ok = Rect::new(panel.right() - PAD - button_w, bottom, button_w, line);
         let cancel = Rect::new(ok.x - PAD - button_w, bottom, button_w, line);
         let field = Rect::new(panel.x + PAD, bottom, cancel.x - 2 * PAD - panel.x, line);
+        let all_w = font.str_width(ALL_FILES) + font.height + 3 * PAD;
+        let all = (!self.only.is_empty())
+            .then(|| Rect::new(panel.right() - 1 - all_w, panel.y + 1, all_w, line - 1));
         Geometry {
             panel,
             list,
@@ -357,6 +395,7 @@ impl FilePicker {
             field,
             ok,
             cancel,
+            all,
         }
     }
 
@@ -373,7 +412,22 @@ impl FilePicker {
             PickMode::Save => "Save as",
         };
         let path = format!("{title}: {}", self.dir.display());
-        text(canvas, font, title_bar, &path, BLACK, true);
+        let path_bar = Rect {
+            w: g.all.map_or(title_bar.w, |r| r.x - title_bar.x),
+            ..title_bar
+        };
+        text(canvas, font, path_bar, &path, BLACK, true);
+        if let Some(r) = g.all {
+            let side = font.height - 4;
+            let tick = Rect::new(r.x + PAD, r.y + (r.h - side) / 2, side, side);
+            canvas.fill(tick, WHITE);
+            canvas.frame(tick, BLACK);
+            if self.all {
+                canvas.fill(tick.inset(3), BLACK);
+            }
+            let label = Rect::new(tick.right(), r.y, r.right() - tick.right(), r.h);
+            text(canvas, font, label, ALL_FILES, BLACK, false);
+        }
         canvas.fill(g.list, WHITE);
         canvas.bevel(g.list, GREY4, WHITE);
         for (n, item) in self.items.iter().enumerate().skip(self.top).take(g.rows) {
@@ -384,9 +438,9 @@ impl FilePicker {
                 canvas.fill(r, DARK_BLUE);
             }
             let ink = if chosen { WHITE } else { BLACK };
-            let icon = Rect::new(r.x + 2, y + 3, 10, g.row - 6);
-            canvas.fill(icon, if item.dir { GREY2 } else { WHITE });
-            canvas.frame(icon, ink);
+            let side = g.row.min(ICON);
+            let icon = Rect::new(r.x + 2, y + (g.row - side) / 2, side, side);
+            icons::draw(canvas, icon, &item.name, item.dir, font);
             let label = if item.dir && item.name != PARENT {
                 format!("{}/", item.name)
             } else {
@@ -395,7 +449,7 @@ impl FilePicker {
             text(
                 canvas,
                 font,
-                Rect::new(r.x + 16, y, r.w - 18, g.row),
+                Rect::new(r.x + ICON + 2, y, r.w - ICON - 4, g.row),
                 &label,
                 ink,
                 false,
@@ -588,6 +642,59 @@ mod tests {
                 None => assert!(p.note.is_some(), "{name} complains"),
             }
         }
+    }
+
+    #[test]
+    fn pickers_list_their_kinds_until_switched_to_all_files() {
+        let t = Tree::new("kinds");
+        for name in ["logo,aff", "notes,fff", "ode.ly", "plain"] {
+            fs::write(t.0.join(name), "x").expect("temp file");
+        }
+        let start = t.0.join("x");
+        let cases: [(&[Kind], &[&str]); 5] = [
+            (
+                &[],
+                &["A.txt", "b.txt", "logo,aff", "notes,fff", "ode.ly", "plain"],
+            ),
+            (&[Kind::Type(0xaff)], &["logo,aff"]),
+            (&[Kind::Extension("ly")], &["ode.ly"]),
+            (&[Kind::Type(filetype::TEXT)], &["notes,fff", "plain"]),
+            (
+                &[Kind::Extension("txt"), Kind::Extension("ly")],
+                &["A.txt", "b.txt", "ode.ly"],
+            ),
+        ];
+        for (kinds, want) in cases {
+            let p = FilePicker::open(Some(&start)).only(kinds);
+            let files: Vec<&str> = names(&p)
+                .into_iter()
+                .filter(|n| *n != "^" && *n != "sub")
+                .collect();
+            assert_eq!(files, want, "{kinds:?}");
+        }
+        let mut p = FilePicker::save(Some(&start)).typed(0xaff, "Drawing");
+        assert_eq!(
+            names(&p).into_iter().filter(|n| *n == "notes,fff").count(),
+            0
+        );
+        let font = Font::spleen();
+        let bounds = Rect::new(0, 0, 600, 400);
+        let all = p.geometry(bounds, &font).all.expect("an All files switch");
+        let press = Input::Press {
+            x: all.x + 2,
+            y: all.y + 2,
+            button: Button::Select,
+        };
+        assert_eq!(p.handle(press, bounds, &font), PickEvent::Redraw);
+        assert!(
+            names(&p).contains(&"notes,fff"),
+            "all files after the switch"
+        );
+        let unfiltered = FilePicker::open(Some(&start));
+        assert!(
+            unfiltered.geometry(bounds, &font).all.is_none(),
+            "no switch without kinds"
+        );
     }
 
     #[test]

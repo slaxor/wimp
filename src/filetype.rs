@@ -56,6 +56,39 @@ pub fn with(path: &Path, filetype: u16) -> PathBuf {
     path.with_file_name(format!("{stem},{filetype:03x}"))
 }
 
+/// What kind of file `name` is: its filetype as three lower-case hex
+/// digits, else its extension in lower case, else Text (`fff`).
+pub fn kind(name: &str) -> String {
+    let path = Path::new(name);
+    match of(path) {
+        Some(t) => format!("{t:03x}"),
+        None => path.extension().map_or_else(
+            || format!("{TEXT:03x}"),
+            |e| e.to_string_lossy().to_lowercase(),
+        ),
+    }
+}
+
+/// A kind of file, for a file picker to list only those.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A RISC OS filetype; Text takes in files with neither a type nor
+    /// an extension.
+    Type(u16),
+    /// An extension, in lower case, of a file without a filetype.
+    Extension(&'static str),
+}
+
+impl Kind {
+    /// Whether the file `name` is of this kind.
+    pub fn matches(self, name: &str) -> bool {
+        match self {
+            Kind::Type(t) => kind(name) == format!("{t:03x}"),
+            Kind::Extension(e) => of(Path::new(name)).is_none() && kind(name) == e,
+        }
+    }
+}
+
 /// `name` as shown: without its `,xxx` suffix.
 pub fn shown(name: &str) -> &str {
     split_name(name).map_or(name, |(stem, _)| stem)
@@ -128,6 +161,24 @@ mod tests {
             let path = Path::new(name);
             assert_eq!(of(path), want_type, "{name}");
             assert_eq!(with(path, 0xAFF), PathBuf::from(want_path), "{name}");
+        }
+    }
+
+    #[test]
+    fn files_are_of_kinds() {
+        let cases = [
+            ("logo,aff", "aff", Kind::Type(0xaff), true),
+            ("logo,AFF", "aff", Kind::Type(0xaff), true),
+            ("logo,fff", "fff", Kind::Type(0xaff), false),
+            ("notes", "fff", Kind::Type(TEXT), true),
+            ("ode.ly", "ly", Kind::Extension("ly"), true),
+            ("ODE.LY", "ly", Kind::Extension("ly"), true),
+            ("ode.ly,fff", "fff", Kind::Extension("ly"), false),
+            ("ode.ly,fff", "fff", Kind::Type(TEXT), true),
+        ];
+        for (name, want, of_kind, matches) in cases {
+            assert_eq!(kind(name), want, "{name}");
+            assert_eq!(of_kind.matches(name), matches, "{name} as {of_kind:?}");
         }
     }
 

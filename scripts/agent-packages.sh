@@ -3,7 +3,8 @@
 # shellcheck shell=bash
 # Builds the packages of wimp-agent and puts them where its page on the
 # desktop links to them, under names without a version:
-# wimp-agent-<architecture>.<format>.
+# wimp-agent-<architecture>.<format>, and the bare program for
+# wimp-agent --install as wimp-agent-<architecture>.
 #
 #   agent-packages.sh <directory>
 #   agent-packages.sh desktop/wimp-agent
@@ -35,6 +36,17 @@ main() {
       cp "${file}" "${site}/wimp-agent-$(architecture "${file}").${format}"
     done
   done
+  for file in dist/wimp-agent-v*-linux-*.tar.gz; do
+    bare "${file}" "${site}/wimp-agent-$(architecture "${file}")"
+  done
+}
+
+# The program out of a release archive.
+bare() {
+  local archive="$1" to="$2" inside
+  inside="$(basename "${archive}" .tar.gz)/wimp-agent"
+  tar -xzOf "${archive}" "${inside}" > "${to}"
+  chmod 755 "${to}"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

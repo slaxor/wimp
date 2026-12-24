@@ -8,6 +8,7 @@
 
 pub mod allowed;
 pub mod config;
+pub mod install;
 pub mod sandbox;
 pub mod window;
 

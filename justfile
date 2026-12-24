@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 
-apps := "rsdraw rsscore rstext rsfiler rsnined"
+apps := "rsdraw rsscore rstext rsfiler rsined"
 
 test:
     cargo test --all-features

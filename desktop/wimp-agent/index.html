@@ -24,6 +24,15 @@
           <li>Arch: <a href="wimp-agent-amd64.pkg.tar.zst">PC</a>,
             <a href="wimp-agent-arm64.pkg.tar.zst">ARM</a></li>
         </ul>
+        Any other Linux takes the program on its own:
+        <a href="wimp-agent-amd64">PC</a>, <a href="wimp-agent-arm64">ARM</a>.
+        Make it runnable and let it install itself, without administrator
+        rights:
+        <pre>chmod +x wimp-agent-amd64
+./wimp-agent-amd64 --install</pre>
+        <code>wimp-agent --uninstall</code> takes it out again. LilyPond needs
+        <i>bubblewrap</i> from your distribution; on Ubuntu 24.04 and later
+        it works only from the .deb, which brings the AppArmor profile.
         There is none for Windows and macOS yet: they lack the sandbox
         LilyPond needs.</li>
       <li>Open <b>wimp-agent</b> from your computer's menu, this once. From

@@ -66,6 +66,20 @@ In `~/.config/wimp`:
 
 Removing the package leaves these three.
 
+## Without a package
+
+The program alone installs itself for you, without administrator rights:
+
+    chmod +x wimp-agent-amd64
+    ./wimp-agent-amd64 --install
+
+It goes to `~/.local/bin/wimp-agent`, starts now and from
+`~/.config/autostart` whenever you log in, and is in the menu.
+`wimp-agent --uninstall` takes all of that out again and leaves the three
+files above. The AppArmor profile is for `/usr/bin/wimp-agent` only, so
+on Ubuntu 24.04 and later LilyPond's sandbox needs the .deb; `--install`
+says so where it applies.
+
 ## More programs
 
 `wimp-agent --rules` prints the rules that come with it. Your own go into

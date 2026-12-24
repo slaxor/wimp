@@ -15,14 +15,19 @@ use std::{env, fs};
 use wimp::program::{AGENT, AgentKey};
 use wimp_agent::allowed::Allowed;
 use wimp_agent::config::{Config, RULES};
+use wimp_agent::install::{self, Entry, Install, Os, RUN_KEY};
+use wimp_agent::sandbox::{BWRAP, find};
 use wimp_agent::window::choose;
 use wimp_agent::{Agent, NO, YES, router};
 
-const USAGE: &str = "usage: wimp-agent [--show | --rules]
-  without   run programs for pages in the browser, after asking you
-  --show    show what is installed and what you allowed; starts it, too
-  --rules   print the rules that come with it; your own go into
-            ~/.config/wimp/agent and look the same";
+const USAGE: &str = "usage: wimp-agent [--show | --rules | --install | --uninstall]
+  without      run programs for pages in the browser, after asking you
+  --show       show what is installed and what you allowed; starts it, too
+  --rules      print the rules that come with it; your own go into
+               ~/.config/wimp/agent and look the same
+  --install    put this file where it stays, start it now and whenever
+               you log in; for a downloaded file, packages do this
+  --uninstall  undo --install; what you allowed stays";
 const ASK: &str = "--ask";
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -35,6 +40,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             print!("{RULES}");
             Ok(())
         }
+        ["--install"] => install(),
+        ["--uninstall"] => uninstall(),
         [ASK, question] => {
             let allow = choose(question, &["Allow", "Don't allow"])? == 0;
             exit(if allow { YES } else { NO })
@@ -113,6 +120,145 @@ fn overview(dir: &Path, config: &Config, allowed: &[(String, String)]) -> String
         dir.join("agent").display()
     ));
     lines.join("\n")
+}
+
+/// Where `--install` puts things here.
+fn install_plan() -> Result<(Os, Install), Box<dyn Error>> {
+    let os = Os::this().ok_or("--install knows Linux, macOS and Windows")?;
+    let home = match os {
+        Os::Windows => env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        Os::Linux | Os::MacOs => env::home_dir(),
+    };
+    Ok((os, install::plan(os, &home.ok_or("no home directory")?)))
+}
+
+fn install() -> Result<(), Box<dyn Error>> {
+    let (os, plan) = install_plan()?;
+    put_binary(&plan.binary)?;
+    for entry in &plan.entries {
+        write_entry(entry)?;
+    }
+    if let Some(value) = plan.run_value {
+        reg(&[
+            "add",
+            RUN_KEY,
+            "/v",
+            value,
+            "/t",
+            "REG_SZ",
+            "/d",
+            &format!("\"{}\"", plan.binary.display()),
+            "/f",
+        ])?;
+    }
+    println!(
+        "wimp-agent is in {} and starts when you log in.",
+        plan.binary.display()
+    );
+    for warning in sandbox_warnings(os) {
+        println!("Note: {warning}");
+    }
+    if let (Os::Linux, Some(dir), Some(path)) = (os, plan.binary.parent(), env::var_os("PATH"))
+        && !install::on_path(dir, &path)
+    {
+        println!(
+            "Note: {} is not on your PATH; the menu and the autostart do not need it.",
+            dir.display()
+        );
+    }
+    if TcpStream::connect(AGENT).is_ok() {
+        println!("One is running already; the new one starts at your next login.");
+    } else {
+        Command::new(&plan.binary).stdin(Stdio::null()).spawn()?;
+        println!("It is running now. wimp-agent --uninstall takes it out again.");
+    }
+    Ok(())
+}
+
+fn uninstall() -> Result<(), Box<dyn Error>> {
+    let (_, plan) = install_plan()?;
+    for entry in &plan.entries {
+        if entry.path.exists() {
+            fs::remove_file(&entry.path).map_err(|e| format!("{}: {e}", entry.path.display()))?;
+        }
+    }
+    if let Some(value) = plan.run_value {
+        reg(&["delete", RUN_KEY, "/v", value, "/f"])?;
+    }
+    if plan.binary.exists() {
+        fs::remove_file(&plan.binary).map_err(|e| format!("{}: {e}", plan.binary.display()))?;
+    }
+    println!(
+        "wimp-agent no longer starts when you log in; a running one stops when you log out. \
+         What you allowed and its key stay in {}.",
+        config_dir().unwrap_or_default().display()
+    );
+    Ok(())
+}
+
+/// Copies the running binary to `to`, through a new file and a rename:
+/// a running agent keeps the file it started from.
+fn put_binary(to: &Path) -> Result<(), Box<dyn Error>> {
+    let me = env::current_exe()?;
+    if fs::canonicalize(&me).ok() == fs::canonicalize(to).ok() {
+        return Ok(());
+    }
+    let named = |e: io::Error| format!("{}: {e}", to.display());
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir).map_err(named)?;
+    }
+    let new = to.with_extension("new");
+    fs::copy(&me, &new).map_err(named)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&new, fs::Permissions::from_mode(0o755)).map_err(named)?;
+    }
+    fs::rename(&new, to).map_err(named)?;
+    Ok(())
+}
+
+fn write_entry(entry: &Entry) -> Result<(), Box<dyn Error>> {
+    let named = |e: io::Error| format!("{}: {e}", entry.path.display());
+    if let Some(dir) = entry.path.parent() {
+        fs::create_dir_all(dir).map_err(named)?;
+    }
+    fs::write(&entry.path, &entry.text).map_err(named)?;
+    Ok(())
+}
+
+/// Runs Windows' `reg` with `args`.
+fn reg(args: &[&str]) -> Result<(), Box<dyn Error>> {
+    let status = Command::new("reg").args(args).status()?;
+    if !status.success() {
+        return Err(format!("reg {}: {status}", args.join(" ")).into());
+    }
+    Ok(())
+}
+
+/// What keeps LilyPond's sandbox from working here.
+fn sandbox_warnings(os: Os) -> Vec<String> {
+    if os != Os::Linux {
+        return vec![
+            "there is no sandbox on this system, so LilyPond cannot run; \
+                     programs with exact rules (nmap, printing) can."
+                .into(),
+        ];
+    }
+    let mut warnings = Vec::new();
+    if find(BWRAP).is_none() {
+        warnings
+            .push("LilyPond's sandbox needs bubblewrap; install its package (bubblewrap).".into());
+    }
+    let restricted = Path::new("/proc/sys/kernel/apparmor_restrict_unprivileged_userns");
+    if restricted.exists() && fs::read_to_string(restricted).is_ok_and(|v| v.trim() == "1") {
+        warnings.push(
+            "this system makes sandboxes only for programs with an AppArmor profile; \
+             the .deb brings one, a downloaded file has none, so LilyPond will not run."
+                .into(),
+        );
+    }
+    warnings
 }
 
 fn me() -> io::Result<String> {

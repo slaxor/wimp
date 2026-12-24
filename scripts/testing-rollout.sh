@@ -3,7 +3,8 @@
 # shellcheck shell=bash
 # Restarts deployments of the testing environment, so that their pods
 # pull the image of the branch again (they do with imagePullPolicy
-# Always). TESTING_KUBECONFIG holds a kubeconfig whose context names the
+# Always). TESTING_KUBECONFIG holds a kubeconfig, base64 on one line so
+# that no prompt or log masking can split it, whose context names the
 # namespace and whose account may only restart deployments there.
 #
 #   testing-rollout.sh <deployment>...
@@ -31,7 +32,10 @@ main() {
   kubeconfig="$(mktemp)"
   # shellcheck disable=SC2154
   trap 'rm -f "${kubeconfig}"' EXIT
-  printf '%s\n' "${TESTING_KUBECONFIG:?a kubeconfig for the testing namespace}" > "${kubeconfig}"
+  if ! base64 --decode <<< "${TESTING_KUBECONFIG}" > "${kubeconfig}"; then
+    echo "${0##*/}: TESTING_KUBECONFIG is no base64; make it with testing-kubeconfig.sh" >&2
+    return 1
+  fi
   restart_deployments "${kubeconfig}" "$@"
 }
 

@@ -8,7 +8,8 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-const BWRAP: &str = "bwrap";
+/// The program that makes the sandbox.
+pub const BWRAP: &str = "bwrap";
 /// Where the program works; the directory the agent starts it in.
 const WORK: &str = "/work";
 /// Shown read-only where they exist: on NixOS and elsewhere.

@@ -53,7 +53,7 @@ jobs:
       - run: scripts/gitea-push.sh desktop-web image/push.sh desktop
       - run: scripts/gitea-push.sh wimp-relay relay/push.sh
       - if: github.ref_name == 'master'
-        run: scripts/testing-rollout.sh riscos wimp-relay
+        run: scripts/testing-rollout.sh riscydesk wimp-relay
         env:
           TESTING_KUBECONFIG: ${{ secrets.TESTING_KUBECONFIG }}
       - if: startsWith(github.ref, 'refs/tags/v') && vars.MIRROR != ''

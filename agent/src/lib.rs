@@ -296,11 +296,11 @@ mod tests {
     fn pages_come_encrypted_or_from_here() {
         let long = format!("https://{}.example", "a".repeat(200));
         let cases = [
-            ("https://riscos.example.org", true),
-            ("https://riscos.example.org:8443", true),
+            ("https://desk.example.org", true),
+            ("https://desk.example.org:8443", true),
             ("http://localhost:8080", true),
             ("http://127.0.0.1:8000", true),
-            ("http://riscos.example.org", false),
+            ("http://desk.example.org", false),
             ("http://localhost.example.org", false),
             (long.as_str(), false),
             ("https://", false),

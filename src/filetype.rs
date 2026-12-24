@@ -29,6 +29,7 @@ pub const KNOWN: &[(u16, &str)] = &[
     (TEXT, "Text"),
     (0xaff, "DrawFile"),
     (0x810, "DrawLibrary"),
+    (0xa9e, "NetMap"),
     (0xffd, "Data"),
     (0xfeb, "Obey"),
     (0xff9, "Sprite"),

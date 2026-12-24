@@ -18,7 +18,7 @@ use wimp_agent::{Agent, allowed::Allowed, config::Config, router};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-const PAGE: &str = "https://riscos.example.org";
+const PAGE: &str = "https://desk.example.org";
 const NONCE: [u8; NONCE_LEN] = [9; NONCE_LEN];
 const CONFIG: &str = r#"
 [shell]
@@ -191,7 +191,7 @@ async fn pages_that_could_be_anyones_get_nowhere() {
     let desk = Desk::answering(YES).await;
     let cases = [
         (Some(PAGE), true),
-        (Some("http://riscos.example.org"), false),
+        (Some("http://desk.example.org"), false),
         (Some("null"), false),
         (None, false),
     ];
@@ -261,8 +261,7 @@ async fn a_page_cannot_ask_for_ever() {
 /// The question is the last argument, `$1` to the script.
 #[tokio::test]
 async fn the_window_gets_the_question() {
-    let desk =
-        Desk::answering("case $1 in *riscos.example.org*shell*) exit 0;; esac; exit 3").await;
+    let desk = Desk::answering("case $1 in *desk.example.org*shell*) exit 0;; esac; exit 3").await;
     let met = meet(&desk, "shell", None).await;
     assert!(met.is_ok(), "{met:?}");
 }

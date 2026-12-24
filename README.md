@@ -155,7 +155,7 @@ of its flake (which takes the tools from wimp's:
 account may only restart deployments there.
 
 A repository with a mirror on GitHub names it in the Actions variable
-`MIRROR`, `slaxor/drawplus` say; without that nothing goes there.
+`MIRROR`, `slaxor/rsdraw` say; without that nothing goes there.
 `MIRROR_TOKEN` is a secret with a fine-grained GitHub token for the
 mirrors that may write Contents.
 
@@ -253,7 +253,7 @@ answers, so a refused key shows in the browser as a CORS error.
 
 ## Programs on the user's computer
 
-Some applications need a program: stich LilyPond, nined nmap.
+Some applications need a program: rsscore LilyPond, rsined nmap.
 `program::Program` runs one in the background, with files to work on and
 files to bring back, and wakes the views when there is news
 (`View::woken`). Natively it starts the program. A page cannot; it asks

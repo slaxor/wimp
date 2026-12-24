@@ -10,7 +10,7 @@ use crate::canvas::{Canvas, Rect};
 use crate::filetype;
 use crate::font::Font;
 use crate::palette::{
-    BLACK, CREAM, GREEN, GREY1, GREY3, GREY6, LIGHT_BLUE, ORANGE, RED, WHITE, YELLOW,
+    ARMY_GREEN, BLACK, CREAM, GREEN, GREY1, GREY3, GREY6, LIGHT_BLUE, ORANGE, RED, WHITE, YELLOW,
 };
 
 /// An 8 by 8 picture, a row per byte, the left pixel the top bit.
@@ -27,12 +27,14 @@ const PROMPT: Picture = [0x40, 0x20, 0x10, 0x20, 0x40, 0x00, 0x1e, 0x00];
 const BITS: Picture = [0xaa, 0x00, 0x55, 0x00, 0xaa, 0x00, 0x55, 0x00];
 const TAGS: Picture = [0x00, 0x24, 0x42, 0x81, 0x42, 0x24, 0x00, 0x00];
 const GRID: Picture = [0xff, 0x91, 0xff, 0x91, 0xff, 0x91, 0xff, 0x00];
+const NODES: Picture = [0xc3, 0xc3, 0x24, 0x18, 0x18, 0x3c, 0x3c, 0x00];
 
 /// Pictures and band colours by kind.
 const LOOKS: &[(&[&str], Picture, u32)] = &[
     (&["fff", "txt", "md"], LINES, WHITE),
     (&["aff"], SHAPES, LIGHT_BLUE),
     (&["810"], BOXES, YELLOW),
+    (&["a9e"], NODES, ARMY_GREEN),
     (&["ly"], NOTE, GREEN),
     (
         &["ff9", "c85", "b60", "png", "jpg", "jpeg", "gif"],
@@ -210,6 +212,7 @@ mod tests {
             ("photo.jpeg", false, ORANGE),
             ("notes", false, WHITE),
             ("thing,123", false, GREY3),
+            ("lan,a9e", false, ARMY_GREEN),
         ];
         for (name, dir, colour) in cases {
             for size in [16, 34] {
@@ -221,7 +224,7 @@ mod tests {
     #[test]
     fn files_that_differ_only_in_type_look_different() {
         let names = [
-            "logo,aff", "logo,fff", "logo,810", "logo,123", "logo,124", "logo",
+            "logo,aff", "logo,fff", "logo,810", "logo,a9e", "logo,123", "logo,124", "logo",
         ];
         for size in [16, 34] {
             for (i, a) in names.iter().enumerate() {

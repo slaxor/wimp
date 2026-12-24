@@ -10,7 +10,7 @@ axum = { version = "0.8.9", features = ["ws"] }
 getrandom = "0.4.4"
 shlex = "2.0.1"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "process", "sync", "time"] }
-wimp = { version = "0.2.0", path = "..", features = ["winit"] }
+wimp = { path = "..", features = ["winit"] }
 
 [dev-dependencies]
 futures-util = "0.3.34"

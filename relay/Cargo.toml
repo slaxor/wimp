@@ -9,7 +9,7 @@ description = "Relay for shared wimp sessions: passes sealed messages between a 
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
 tower-http = { version = "0.7.1", features = ["fs"] }
-wimp = { version = "0.2.0", path = ".." }
+wimp = { path = ".." }
 
 [dev-dependencies]
 futures-util = "0.3.34"

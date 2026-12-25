@@ -15,11 +15,26 @@ usage() {
   exit 2
 }
 
-# With gh for the password, for this push only.
-push_tag() {
+# git with gh for the password.
+github_git() {
+  git -c credential.helper= -c credential.helper='!gh auth git-credential' "$@"
+}
+
+# The commit of the tag on GitHub, nothing if it is not there.
+published_commit() {
   local repository="$1" tag="$2"
-  git -c credential.helper= -c credential.helper='!gh auth git-credential' \
-    push "${repository}" "refs/tags/${tag}"
+  github_git ls-remote "${repository}" "refs/tags/${tag}" "refs/tags/${tag}^{}" \
+    | tail -n 1 | cut -f 1
+}
+
+# Unless a push mirror was faster. Compares commits, because
+# actions/checkout turns an annotated tag into a lightweight one.
+push_tag() {
+  local repository="$1" tag="$2" published
+  published="$(published_commit "${repository}" "${tag}")"
+  if [[ "${published}" != "$(git rev-parse "${tag}^{commit}")" ]]; then
+    github_git push "${repository}" "refs/tags/${tag}"
+  fi
 }
 
 has_release() {

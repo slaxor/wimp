@@ -164,7 +164,7 @@ mod tests {
         version: "0.1.0-3-gabc1234",
         authors: "Sascha Teske:Ingo Muhlack",
         license: "GPL-3.0-or-later",
-        homepage: "https://git.int.m11s.de/slaxor/rsfiler",
+        homepage: "https://github.com/slaxor/rsfiler",
     };
 
     #[test]
@@ -179,7 +179,7 @@ mod tests {
             (
                 FULL,
                 "rsfiler 0.1.0-3-gabc1234\n(c) Sascha Teske, Ingo Muhlack\nLicense: GPL-3.0-or-later, no warranty\n\
-                 https://git.int.m11s.de/slaxor/rsfiler\nwimp 0.2.4 (1a2b3c4)",
+                 https://github.com/slaxor/rsfiler\nwimp 0.2.4 (1a2b3c4)",
             ),
             (bare, "rsfiler 0.1.0-3-gabc1234\nwimp 0.2.4 (1a2b3c4)"),
         ];

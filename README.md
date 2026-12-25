@@ -17,6 +17,10 @@ wimp = { git = "https://github.com/slaxor/wimp", features = ["winit"] }
 
 ## Getting started
 
+[docs/getting-started.md](docs/getting-started.md) goes from an empty
+directory to an app that runs natively, in the browser and as a bundle
+for a desk ([docs/apps.md](docs/apps.md)). In wimp's own checkout:
+
 ```sh
 just demo       # examples/demo.rs: every part of wimp in one window
 just demo-web   # the same in the browser, on http://localhost:8000

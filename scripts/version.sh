@@ -53,7 +53,8 @@ next_version() {
   printf '%d.%d.%d\n' "${major}" "${minor}" "${patch}"
 }
 
-# Rewrites the version of [package] or [workspace.package] in Cargo.toml.
+# Rewrites the version of [package] or [workspace.package] in Cargo.toml, and
+# of the members in [workspace.dependencies], which cargo publish asks for.
 set_manifest_version() {
   local version="$1" updated
   updated="$(awk -v version="${version}" '
@@ -61,6 +62,9 @@ set_manifest_version() {
     (section == "[package]" || section == "[workspace.package]") && /^version = "/ {
       $0 = "version = \"" version "\""
       found = 1
+    }
+    section == "[workspace.dependencies]" && /path = "/ {
+      sub(/version = "[^"]*"/, "version = \"" version "\"")
     }
     { print }
     END { exit !found }

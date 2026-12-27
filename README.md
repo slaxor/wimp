@@ -15,6 +15,14 @@ shortcuts, help in the status line](assets/demo.png)
 wimp = { git = "https://github.com/slaxor/wimp", features = ["winit"] }
 ```
 
+On [crates.io](https://crates.io/crates/riscwimp) the name wimp belongs to
+another project. The package is called riscwimp there, but it is the same
+`use wimp::`:
+
+```toml
+wimp = { package = "riscwimp", version = "1.1.0", features = ["winit"] }
+```
+
 ## Getting started
 
 [docs/getting-started.md](docs/getting-started.md) goes from an empty

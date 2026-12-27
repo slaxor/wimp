@@ -4,6 +4,13 @@ version = "1.0.0"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "RISC OS look-and-feel toolkit: window furniture, menus, bitmap fonts, software rendering"
+repository = "https://github.com/slaxor/wimp"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lib]
+name = "wimp"
 
 [workspace]
 members = ["relay", "agent", "cargo-wimp"]

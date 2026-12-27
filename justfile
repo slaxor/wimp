@@ -62,6 +62,11 @@ update-apps target=apps:
 bump version='patch':
     scripts/version.sh bump {{ version }}
 
-# Bumps, commits, tags, pushes branch and tag.
-release version='patch': lint test
+# Sends wimp to crates.io, as riscwimp; the relay, the agent and cargo-wimp stay here.
+publish:
+    scripts/publish.sh
+
+# Bumps, commits, tags, pushes branch and tag, and publishes.
+release version='patch': lint test && publish
+    scripts/publish.sh --dry-run --no-verify
     scripts/version.sh release {{ version }}

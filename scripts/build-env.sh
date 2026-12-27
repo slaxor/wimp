@@ -15,18 +15,22 @@ app_version() {
   echo "${described#v}"
 }
 
-# The wimp commit in Cargo.lock; in wimp's own checkout, its HEAD.
+# The wimp commit in Cargo.lock; in wimp's own checkout, its HEAD, and
+# nothing for riscwimp from crates.io.
 wimp_commit() {
-  local commit
-  commit="$(awk -F'#' '
-    /^name = "wimp"$/ { wimp = 1; next }
-    wimp && /^source = "git/ { sub(/"$/, "", $2); print substr($2, 1, 7); exit }
+  local origin
+  origin="$(awk -F'"' '
+    /^name = "(risc)?wimp"$/ { wimp = 1; next }
+    wimp && /^source = / { print $2; exit }
     /^$/ { wimp = 0 }
   ' Cargo.lock)"
-  if [[ -z "${commit}" ]]; then
-    commit="$(git rev-parse --short=7 HEAD)"
-  fi
-  echo "${commit}"
+  case "${origin}" in
+  git+*)
+    origin="${origin##*#}"
+    echo "${origin:0:7}"
+    ;;
+  "") git rev-parse --short=7 HEAD ;;
+  esac
 }
 
 export_build_env() {
